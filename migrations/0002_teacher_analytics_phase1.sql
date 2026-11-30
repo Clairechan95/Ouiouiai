@@ -1,4 +1,4 @@
--- OuiOui AI teacher analytics, phase 1.
+-- 法语听记教师端学习分析，第一阶段。
 -- This migration only adds new objects. Existing learning data tables are untouched.
 
 create extension if not exists pgcrypto;

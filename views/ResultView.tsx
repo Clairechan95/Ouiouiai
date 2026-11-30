@@ -3,7 +3,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { ArrowLeft, Bookmark, Check, Send, Sparkles, MessageCircle, BookOpen, ShieldAlert, Layers, ChevronDown, ChevronUp, Link2 } from 'lucide-react';
 import { useAppContext } from '../App';
-import { lookupWordStreaming, lookupConjugations, chatWithWordContext, PartialWordData, fetchExtendedConjugations, fetchCollocations, Collocation } from '../services/geminiService';
+import { lookupWordStreaming, lookupConjugations, chatWithWordContext, PartialWordData, fetchExtendedConjugations, fetchCollocations, Collocation } from '../services/languageService';
 import { storage } from '../services/storageService';
 import { WordEntry, ChatMessage } from '../types';
 import AudioPlayer from '../components/AudioPlayer';

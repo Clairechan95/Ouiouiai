@@ -2,7 +2,7 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Search, Sparkles, Clock, Globe, Zap, Upload, X, CheckCircle2, AlertCircle, Loader2 } from 'lucide-react';
-import { lookupWord } from '../services/geminiService';
+import { lookupWord } from '../services/languageService';
 import { WordEntry } from '../types';
 import { useAppContext } from '../App';
 import { CEFRLevel } from '../types';

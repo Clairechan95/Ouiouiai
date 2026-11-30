@@ -1,5 +1,5 @@
 {
-  "name": "ouioui-ai---法语伴侣",
+  "name": "fayu-tingji",
   "private": true,
   "version": "0.0.0",
   "type": "module",
@@ -10,7 +10,6 @@
     "test:security": "node --test tests/*.test.js tests/database/*.test.js"
   },
   "dependencies": {
-    "@google/genai": "latest",
     "@supabase/supabase-js": "^2.105.3",
     "lucide-react": "^0.556.0",
     "react": "^19.2.1",

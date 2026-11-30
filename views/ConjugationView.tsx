@@ -2,7 +2,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { Languages, RefreshCw, Info, Check, Save, FileText, Headphones, Clock, Trash2, Play, Pause } from 'lucide-react';
 import { useAppContext } from '../App';
-import { generateConjugationStoryStream, generateErrorHint, generatePracticeSummary, PracticeSummary } from '../services/geminiService';
+import { generateConjugationStoryStream, generateErrorHint, generatePracticeSummary, PracticeSummary } from '../services/languageService';
 import { logFeatureEvent, logWrongAnswers } from '../services/analyticsService';
 import { SavedStory, WrongAnswer } from '../types';
 import AudioPlayer from '../components/AudioPlayer';

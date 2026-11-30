@@ -1,7 +1,7 @@
 
 import React, { useState, useRef, useEffect } from 'react';
 import { PenTool, Play, Pause, Save, Trash2, Clock, FileText, Headphones, Sparkles, Info, ArrowLeft, Check, AlignLeft, Mic } from 'lucide-react';
-import { generateClozeStoryStream, generateErrorHint, generatePracticeSummary, PracticeSummary } from '../services/geminiService';
+import { generateClozeStoryStream, generateErrorHint, generatePracticeSummary, PracticeSummary } from '../services/languageService';
 import { logFeatureEvent, logWrongAnswers } from '../services/analyticsService';
 import { useAppContext } from '../App';
 import { ClozeStory, SavedStory, StorySegment, WrongAnswer } from '../types';

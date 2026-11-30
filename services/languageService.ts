@@ -5,10 +5,8 @@ import { paidApiHeaders } from "./apiSecurityClient";
 import { extractDeepSeekSseText, readDeepSeekStream } from "./deepseekStream";
 
 /**
- * OuiOui AI - 中国区优化方案
- * LLM: DeepSeek-V4 Flash (低成本/低延迟)
- * TTS: Web Speech API (零成本本地合成)
- * Network: 通过 Cloudflare Pages Function 代理 DeepSeek，避免国内浏览器直连不稳定
+ * 法语学习内容服务配置。
+ * 浏览器只访问站内接口，服务端负责调用语言模型并保护访问密钥。
  */
 
 const API_BASE_URL = "/api/deepseek/v1";
