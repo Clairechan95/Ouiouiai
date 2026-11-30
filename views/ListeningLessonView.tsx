@@ -14,7 +14,7 @@ import {
 import SegmentVideoPlayer, { SegmentVideoPlayerHandle, VideoRange } from '../components/SegmentVideoPlayer';
 import VocabularyRescue from '../components/VocabularyRescue';
 import { useAppContext } from '../App';
-import { trackLearningEvent } from '../services/learningAnalyticsService';
+import { createLearningAttemptId, trackLearningEvent } from '../services/learningAnalyticsService';
 import { useListeningProgress } from '../hooks/useListeningProgress';
 import { loadLocalListeningRecord } from '../services/listeningProgressService';
 import { dictationAnswersMatch, withoutFrenchAccents } from '../services/frenchAnswerService';
@@ -51,6 +51,9 @@ type SePresenterProgress = {
   reviewedDictations: ListeningSpeakerId[];
   reflectionChoices: string[];
   openedVocabulary: Array<[string, ListeningVocabulary]>;
+  analyticsAttemptId: string;
+  responseCounts: Record<string, number>;
+  replayCounts: Record<string, number>;
   completed: boolean;
 };
 
@@ -80,6 +83,11 @@ const ListeningLessonView: React.FC = () => {
   const [reviewedDictations, setReviewedDictations] = useState<Set<ListeningSpeakerId>>(new Set(initialProgress?.reviewedDictations ?? []));
   const [reflectionChoices, setReflectionChoices] = useState<Set<string>>(new Set(initialProgress?.reflectionChoices ?? []));
   const [openedVocabulary, setOpenedVocabulary] = useState<Map<string, ListeningVocabulary>>(new Map<string, ListeningVocabulary>(initialProgress?.openedVocabulary ?? []));
+  const [analyticsAttemptId, setAnalyticsAttemptId] = useState(() => initialProgress?.analyticsAttemptId ?? createLearningAttemptId());
+  const [responseCounts, setResponseCounts] = useState<Record<string, number>>(initialProgress?.responseCounts ?? {});
+  const [replayCounts, setReplayCounts] = useState<Record<string, number>>(initialProgress?.replayCounts ?? {});
+  const responseCountsRef = useRef(responseCounts);
+  const replayCountsRef = useRef(replayCounts);
   const [completed, setCompleted] = useState(initialProgress?.completed ?? false);
   const [completedAt, setCompletedAt] = useState<string | null>(initialRecord?.completedAt ?? null);
 
@@ -89,9 +97,10 @@ const ListeningLessonView: React.FC = () => {
     trackLearningEvent('lesson_started', 'listening', {
       ownerUserId: user.id,
       targetId: 'se-presenter',
-      properties: { content_version: 1 },
+      attemptId: analyticsAttemptId,
+      properties: { content_version: 1, course_title: 'Se présenter en France' },
     });
-  }, [user?.id]);
+  }, [analyticsAttemptId, user?.id]);
 
   useEffect(() => {
     if (!completed || !user?.id || analyticsCompletedRef.current) return;
@@ -99,15 +108,44 @@ const ListeningLessonView: React.FC = () => {
     trackLearningEvent('lesson_completed', 'listening', {
       ownerUserId: user.id,
       targetId: 'se-presenter',
-      properties: { content_version: 1 },
+      attemptId: analyticsAttemptId,
+      properties: { content_version: 1, course_title: 'Se présenter en France' },
     });
-  }, [completed, user?.id]);
+  }, [analyticsAttemptId, completed, user?.id]);
 
   const trackVideoError = (reason: 'load' | 'play') => {
     trackLearningEvent('media_error', 'listening', {
       ownerUserId: user?.id,
       targetId: 'se-presenter',
+      attemptId: analyticsAttemptId,
       properties: { media: 'video', reason, step },
+    });
+  };
+
+  const trackAnswer = (
+    questionId: string,
+    activityLabel: string,
+    questionLabel: string,
+    correct: boolean,
+    properties: Record<string, unknown> = {},
+  ) => {
+    const responseNumber = (responseCountsRef.current[questionId] ?? 0) + 1;
+    const nextCounts = { ...responseCountsRef.current, [questionId]: responseNumber };
+    responseCountsRef.current = nextCounts;
+    setResponseCounts(nextCounts);
+    trackLearningEvent('answer_submitted', 'listening', {
+      ownerUserId: user?.id,
+      targetId: questionId,
+      attemptId: analyticsAttemptId,
+      properties: {
+        course_id: 'se-presenter',
+        activity_label: activityLabel,
+        question_label: questionLabel,
+        response_number: responseNumber,
+        response_stage: responseNumber === 1 ? 'first' : 'retry',
+        correct,
+        ...properties,
+      },
     });
   };
 
@@ -119,6 +157,28 @@ const ListeningLessonView: React.FC = () => {
     ? { start: activeSpeaker.start, end: activeSpeaker.end, label: `${activeSpeaker.name} 片段` }
     : LISTENING_FULL_RANGE;
   const videoSrc = step === 3 || step === 4 ? activeSpeaker.video : LISTENING_VIDEO;
+
+  const trackReplay = () => {
+    const clipId = step === 3 || step === 4 ? activeSpeaker.id : 'full';
+    const replayKey = `${step}:${clipId}`;
+    const replayNumber = (replayCountsRef.current[replayKey] ?? 0) + 1;
+    const nextCounts = { ...replayCountsRef.current, [replayKey]: replayNumber };
+    replayCountsRef.current = nextCounts;
+    setReplayCounts(nextCounts);
+    trackLearningEvent('media_replayed', 'listening', {
+      ownerUserId: user?.id,
+      targetId: `se-presenter:${clipId}`,
+      attemptId: analyticsAttemptId,
+      properties: {
+        course_id: 'se-presenter',
+        step,
+        step_label: STEP_LABELS[step],
+        clip_id: clipId,
+        clip_label: clipId === 'full' ? '完整视频' : `${activeSpeaker.name} 片段`,
+        replay_number: replayNumber,
+      },
+    });
+  };
 
   const goToStep = (nextStep: number) => {
     const bounded = Math.max(0, Math.min(STEP_LABELS.length - 1, nextStep));
@@ -147,7 +207,28 @@ const ListeningLessonView: React.FC = () => {
   const targetSupportLevel = supportLevels[targetSpeakerId] ?? 0;
 
   const useSupport = (level: number) => {
-    setUsedSupports((current) => new Set(current).add(`${targetSpeakerId}-${level}`));
+    const supportKey = `${targetSpeakerId}-${level}`;
+    if (level > 1 && !usedSupports.has(supportKey)) {
+      const supportLabels: Record<number, string> = {
+        2: '关键词',
+        3: '缺词字幕',
+        4: '完整法语字幕',
+        5: '中文翻译',
+      };
+      trackLearningEvent('support_opened', 'listening', {
+        ownerUserId: user?.id,
+        targetId: `se-presenter:${targetSpeakerId}:support-${level}`,
+        attemptId: analyticsAttemptId,
+        properties: {
+          course_id: 'se-presenter',
+          speaker_id: targetSpeakerId,
+          speaker_name: targetSpeaker.name,
+          support_level: level,
+          support_label: supportLabels[level],
+        },
+      });
+    }
+    setUsedSupports((current) => new Set(current).add(supportKey));
     if (level === 1) {
       playerRef.current?.replay();
       return;
@@ -191,6 +272,24 @@ const ListeningLessonView: React.FC = () => {
     if (!dictationReviewed) {
       const hasAnswer = dictationFields.some((field) => dictationInputs[field.id]?.trim());
       if (!hasAnswer) return;
+      dictationFields.forEach((field) => {
+        const value = dictationInputs[field.id] ?? '';
+        const correct = dictationAnswersMatch(value, field.answer);
+        const errorType = correct
+          ? 'none'
+          : !value.trim()
+            ? 'blank'
+            : withoutFrenchAccents(value) === withoutFrenchAccents(field.answer)
+              ? 'accent'
+              : 'spelling';
+        trackAnswer(
+          `se-presenter:dictation:${field.id}`,
+          '关键词听写',
+          `${dictationSpeaker.name}：${field.label}`,
+          correct,
+          { speaker_id: dictationSpeaker.id, error_type: errorType },
+        );
+      });
       setReviewedDictations((current) => new Set(current).add(dictationSpeakerId));
       return;
     }
@@ -262,8 +361,11 @@ const ListeningLessonView: React.FC = () => {
     reviewedDictations: Array.from(reviewedDictations),
     reflectionChoices: Array.from(reflectionChoices),
     openedVocabulary: Array.from(openedVocabulary.entries()),
+    analyticsAttemptId,
+    responseCounts,
+    replayCounts,
     completed,
-  }), [completed, completedTargets, dictationInputs, dictationSpeakerId, gistAnswer, matchSubmitted, matches, maxStep, openedVocabulary, predictions, reflectionChoices, reviewedDictations, step, supportLevels, targetSpeakerId, usedSupports]);
+  }), [analyticsAttemptId, completed, completedTargets, dictationInputs, dictationSpeakerId, gistAnswer, matchSubmitted, matches, maxStep, openedVocabulary, predictions, reflectionChoices, replayCounts, responseCounts, reviewedDictations, step, supportLevels, targetSpeakerId, usedSupports]);
 
   const learningArchive = useMemo(() => !completed ? null : ({
     courseTitle: 'Se présenter en France',
@@ -302,6 +404,13 @@ const ListeningLessonView: React.FC = () => {
       setReviewedDictations(new Set(restored.reviewedDictations ?? []));
       setReflectionChoices(new Set(restored.reflectionChoices ?? []));
       setOpenedVocabulary(new Map<string, ListeningVocabulary>(restored.openedVocabulary ?? []));
+      if (restored.analyticsAttemptId) setAnalyticsAttemptId(restored.analyticsAttemptId);
+      const restoredResponseCounts = restored.responseCounts ?? {};
+      const restoredReplayCounts = restored.replayCounts ?? {};
+      responseCountsRef.current = restoredResponseCounts;
+      replayCountsRef.current = restoredReplayCounts;
+      setResponseCounts(restoredResponseCounts);
+      setReplayCounts(restoredReplayCounts);
       setCompleted(restored.completed ?? record.status === 'completed');
       setCompletedAt(record.completedAt);
     },
@@ -407,7 +516,16 @@ const ListeningLessonView: React.FC = () => {
           <button
             type="button"
             disabled={gistAnswer === null}
-            onClick={() => goToStep(2)}
+            onClick={() => {
+              trackAnswer(
+                'se-presenter:gist:speaker-count',
+                '初听理解',
+                '自我介绍的人数',
+                gistAnswer === 3,
+                { selected_answer: gistAnswer },
+              );
+              goToStep(2);
+            }}
             className="mt-7 w-full min-h-12 rounded-lg bg-primary text-white font-black disabled:bg-gray-200 disabled:text-gray-400"
           >
             提交并核验
@@ -452,7 +570,25 @@ const ListeningLessonView: React.FC = () => {
           <button
             type="button"
             disabled={!matchSubmitted && selectedCount === 0}
-            onClick={() => matchSubmitted ? goToStep(3) : setMatchSubmitted(true)}
+            onClick={() => {
+              if (matchSubmitted) {
+                goToStep(3);
+                return;
+              }
+              LISTENING_SPEAKERS.forEach((speaker) => {
+                (['nationality', 'detail'] as const).forEach((type) => {
+                  const key = `${speaker.id}-${type}` as MatchKey;
+                  trackAnswer(
+                    `se-presenter:verification:${key}`,
+                    '第一次核验',
+                    `${speaker.name}：${type === 'nationality' ? '国籍' : '关键信息'}`,
+                    matches[key] === expectedMatch(speaker, type),
+                    { speaker_id: speaker.id, answer_status: matches[key] ? 'answered' : 'skipped' },
+                  );
+                });
+              });
+              setMatchSubmitted(true);
+            }}
             className="mt-7 w-full min-h-12 rounded-lg bg-primary text-white font-black disabled:bg-gray-200 disabled:text-gray-400"
           >
             {matchSubmitted ? '带着难点再次听' : '提交并查看答案'}
@@ -756,7 +892,7 @@ const ListeningLessonView: React.FC = () => {
             <Headphones className="w-4 h-4" />原速真听力 · 分步策略训练
           </div>
           <p className="mt-2 mb-3 text-sm text-gray-500">外国学生分享他们在法国学习和生活的经历。</p>
-          <SegmentVideoPlayer ref={playerRef} src={videoSrc} range={videoRange} onPlaybackError={trackVideoError} />
+          <SegmentVideoPlayer ref={playerRef} src={videoSrc} range={videoRange} onPlaybackError={trackVideoError} onReplay={trackReplay} />
           <p className="mt-3 flex items-start gap-2 text-xs leading-5 text-gray-400">
             <Lightbulb className="w-4 h-4 flex-shrink-0 mt-0.5" />
             {step === 0 && '先观察人物和场景，不提前显示目标词汇。'}

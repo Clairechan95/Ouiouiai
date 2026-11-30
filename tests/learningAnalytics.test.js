@@ -102,3 +102,26 @@ test('reload restores the session without duplicate start events', async () => {
   assert.equal(next.uploads[0].payload.requested_session.id, first.uploads[0].payload.requested_session.id);
   assert.equal(next.uploads[0].payload.requested_events.filter(event => event.event_type === 'session_started').length, 0);
 });
+
+test('listening process events preserve attempt, timestamp and retry metadata', async () => {
+  const h = harness();
+  h.api.startLearningAnalytics('student-a');
+  const attemptId = h.api.createLearningAttemptId();
+  h.api.trackLearningEvent('answer_submitted', 'listening', {
+    attemptId,
+    targetId: 'se-presenter:gist:speaker-count',
+    properties: { response_number: 1, response_stage: 'first', correct: true },
+  });
+  h.api.trackLearningEvent('media_replayed', 'listening', {
+    attemptId,
+    targetId: 'se-presenter:jeena',
+    properties: { replay_number: 1 },
+  });
+  await h.api.flushLearningEvents();
+  const listeningEvents = h.uploads[0].payload.requested_events.filter(event => event.module === 'listening');
+  assert.equal(listeningEvents.length, 2);
+  assert.ok(listeningEvents.every(event => event.attempt_id === attemptId));
+  assert.ok(listeningEvents.every(event => event.schema_version === 2));
+  assert.ok(listeningEvents.every(event => !Number.isNaN(Date.parse(event.occurred_at))));
+  assert.equal(listeningEvents[0].properties.response_stage, 'first');
+});

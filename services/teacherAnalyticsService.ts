@@ -31,6 +31,8 @@ export interface TeacherEvent {
   event_type: string;
   module: string;
   target_id: string | null;
+  attempt_id: string | null;
+  sequence_no: number;
   occurred_at: string;
   properties: Record<string, unknown>;
 }
@@ -101,7 +103,7 @@ export const fetchTeacherClassData = async (
       .range(page, page + 499).abortSignal(signal)),
     readPages<TeacherEvent>(page => supabase
       .from('learning_events')
-      .select('id, session_id, user_id, event_type, module, target_id, occurred_at, properties')
+      .select('id, session_id, user_id, event_type, module, target_id, attempt_id, sequence_no, occurred_at, properties')
       .in('user_id', users).eq('environment', 'production')
       .gte('occurred_at', fromIso)
       .lte('occurred_at', throughIso)

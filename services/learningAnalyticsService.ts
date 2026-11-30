@@ -14,6 +14,9 @@ export type LearningEventType =
   | 'practice_completed'
   | 'lesson_started'
   | 'lesson_completed'
+  | 'answer_submitted'
+  | 'media_replayed'
+  | 'support_opened'
   | 'media_error'
   | 'request_timeout';
 
@@ -226,7 +229,7 @@ const appendEvent = (
     sequence_no: sequenceNo++,
     occurred_at: now,
     properties: options.properties ?? {},
-    schema_version: 1,
+    schema_version: 2,
     environment: getSite() === 'local' ? 'test' : 'production',
   };
 

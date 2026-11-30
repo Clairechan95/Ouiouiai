@@ -64,11 +64,37 @@ const EVENT_LABELS: Record<string, string> = {
   practice_completed: '完成练习',
   lesson_started: '开始听力课程',
   lesson_completed: '完成听力课程',
+  answer_submitted: '提交听力作答',
+  media_replayed: '主动重听',
+  support_opened: '查看听力帮助',
   media_error: '媒体播放失败',
   request_timeout: '请求超时',
 };
 const isLearningAction = (event: TeacherEvent) => event.module !== 'system'
   && !['lookup_failed', 'media_error', 'request_timeout'].includes(event.event_type);
+
+const eventDetail = (event: TeacherEvent) => {
+  const properties = event.properties ?? {};
+  const text = (key: string) => typeof properties[key] === 'string' ? properties[key] as string : '';
+  const number = (key: string) => typeof properties[key] === 'number' ? properties[key] as number : null;
+  if (event.event_type === 'answer_submitted') {
+    const responseNumber = number('response_number');
+    const responseLabel = responseNumber === 1 ? '首次作答' : responseNumber ? `第 ${responseNumber} 次作答` : '作答';
+    const result = properties.correct === true ? '正确' : '需再核验';
+    return [text('activity_label'), text('question_label'), responseLabel, result].filter(Boolean).join(' · ');
+  }
+  if (event.event_type === 'media_replayed') {
+    const replayNumber = number('replay_number');
+    return [text('step_label'), text('clip_label'), replayNumber ? `第 ${replayNumber} 次主动重听` : '主动重听'].filter(Boolean).join(' · ');
+  }
+  if (event.event_type === 'support_opened') {
+    return [text('speaker_name'), text('support_label') && `打开${text('support_label')}`].filter(Boolean).join(' · ');
+  }
+  if (event.event_type === 'lesson_started' || event.event_type === 'lesson_completed') {
+    return text('course_title') || event.target_id || '';
+  }
+  return event.target_id || '';
+};
 
 type ManagementMode = 'create-class' | 'rename-class' | 'regenerate-invite' | 'add-learner' | 'edit-learner' | 'remove-learner' | null;
 
@@ -323,7 +349,7 @@ const TeacherDashboardView: React.FC = () => {
     const membershipMap = new Map<string, TeacherMembership>(data.memberships.map((item) => [item.user_id, item]));
     const profileMap = new Map<string, LearnerProfile>(data.profiles.map((item) => [item.user_id, item]));
     const includedUsers = new Set(filteredLearners.filter(row => !selectedUserId || row.membership.user_id === selectedUserId).map(row => row.membership.user_id));
-    const rows: unknown[][] = [['班级', '姓名', '学号', '研究编号', '发生时间（北京时间）', '模块', '事件', '对象', '会话ID', '事件ID', 'UTC时间', '统计天数']];
+    const rows: unknown[][] = [['班级', '姓名', '学号', '研究编号', '发生时间（北京时间）', '模块', '事件', '详情', '对象', '学习轮次ID', '会话ID', '事件ID', 'UTC时间', '统计天数']];
     data.events.filter(event => includedUsers.has(event.user_id)).forEach((event) => {
       const membership = membershipMap.get(event.user_id);
       const profile = profileMap.get(event.user_id);
@@ -335,7 +361,9 @@ const TeacherDashboardView: React.FC = () => {
         formatDateTime(event.occurred_at),
         MODULE_LABELS[event.module] || event.module,
         EVENT_LABELS[event.event_type] || event.event_type,
+        eventDetail(event),
         event.target_id,
+        event.attempt_id,
         event.session_id,
         event.id, event.occurred_at, rangeDays,
       ]);
@@ -557,7 +585,7 @@ const LearnerTimeline: React.FC<LearnerTimelineProps> = ({ learner, onClose }) =
       return <article key={record.course_id} className="rounded-lg border border-gray-200 bg-white p-4"><div className="flex items-start justify-between gap-3"><div><h4 className="font-black text-gray-800">{archive.courseTitle}</h4>{archive.previousAttempts?.length ? <p className="mt-1 text-xs font-bold text-gray-400">已完成 {archive.previousAttempts.length + 1} 次 · 当前显示最近一次</p> : null}</div><time className="text-xs text-gray-400">{formatDateTime(archive.completedAt)}</time></div><div className="mt-3 flex flex-wrap gap-2">{archive.scores.map((score) => <span key={score.label} className="rounded-md bg-gray-50 px-2.5 py-1.5 text-xs font-bold text-gray-600">{score.label} {score.score}/{score.total}</span>)}</div><p className="mt-3 text-sm leading-6 text-gray-600"><strong className="text-gray-800">错误归纳：</strong>{archive.errors.length ? archive.errors.join('；') : '本次练习全部正确。'}</p>{archive.strategies.length > 0 && <p className="mt-2 text-sm leading-6 text-gray-600"><strong className="text-gray-800">学习策略：</strong>{archive.strategies.join('；')}</p>}{archive.personalExpression && <div className="mt-3 border-l-4 border-primary bg-indigo-50 px-3 py-2 text-sm leading-6 text-gray-700"><strong className="block text-xs text-primary">个人表达</strong>{archive.personalExpression}</div>}</article>;
     })}</div></section>}
 
-    <section className="mt-7"><h3 className="text-lg font-black text-gray-800">学习事件</h3><div className="mt-3 space-y-3">{learner.events.map((event) => { const session = sessionMap.get(event.session_id); return <article key={event.id} className="grid gap-2 border-l-4 border-gray-200 bg-white px-4 py-3 sm:grid-cols-[130px_1fr_auto]"><time className="text-xs font-bold text-gray-400">{formatDateTime(event.occurred_at)}</time><div><strong className="text-sm text-gray-800">{EVENT_LABELS[event.event_type] || event.event_type}</strong><p className="mt-1 text-xs text-gray-400">{MODULE_LABELS[event.module] || event.module}{event.target_id ? ` · ${event.target_id}` : ''}</p></div><span className="inline-flex items-center gap-1 text-xs text-gray-400"><MonitorSmartphone className="h-4 w-4" />{session?.site === 'domestic' ? '国内站' : session?.site === 'backup' ? '备用站' : session?.site === 'local' ? '本地' : '来源未知'} · {session?.device_category || '未知设备'}</span></article>; })}{learner.events.length === 0 && <p className="border border-gray-100 bg-white p-8 text-center text-sm text-gray-400">当前时间范围内没有学习事件</p>}</div></section>
+    <section className="mt-7"><h3 className="text-lg font-black text-gray-800">学习事件</h3><div className="mt-3 space-y-3">{learner.events.map((event) => { const session = sessionMap.get(event.session_id); const detail = eventDetail(event); return <article key={event.id} className="grid gap-2 border-l-4 border-gray-200 bg-white px-4 py-3 sm:grid-cols-[130px_1fr_auto]"><time className="text-xs font-bold text-gray-400">{formatDateTime(event.occurred_at)}</time><div><strong className="text-sm text-gray-800">{EVENT_LABELS[event.event_type] || event.event_type}</strong><p className="mt-1 text-xs text-gray-500">{detail || MODULE_LABELS[event.module] || event.module}</p><p className="mt-1 text-[11px] text-gray-300">{MODULE_LABELS[event.module] || event.module}{event.attempt_id ? ` · 同一学习轮次 ${event.attempt_id.slice(0, 8)}` : ''}</p></div><span className="inline-flex items-center gap-1 text-xs text-gray-400"><MonitorSmartphone className="h-4 w-4" />{session?.site === 'domestic' ? '国内站' : session?.site === 'backup' ? '备用站' : session?.site === 'local' ? '本地' : '来源未知'} · {session?.device_category || '未知设备'}</span></article>; })}{learner.events.length === 0 && <p className="border border-gray-100 bg-white p-8 text-center text-sm text-gray-400">当前时间范围内没有学习事件</p>}</div></section>
   </section>;
 };
 

@@ -16,6 +16,7 @@ interface SegmentVideoPlayerProps {
   range: VideoRange;
   maskSubtitles?: boolean;
   onPlaybackError?: (reason: 'load' | 'play') => void;
+  onReplay?: () => void;
 }
 
 const formatTime = (seconds: number) => {
@@ -24,7 +25,7 @@ const formatTime = (seconds: number) => {
 };
 
 const SegmentVideoPlayer = forwardRef<SegmentVideoPlayerHandle, SegmentVideoPlayerProps>(
-  ({ src, range, maskSubtitles = false, onPlaybackError }, ref) => {
+  ({ src, range, maskSubtitles = false, onPlaybackError, onReplay }, ref) => {
     const videoRef = useRef<HTMLVideoElement>(null);
     const [progress, setProgress] = useState(0);
     const [error, setError] = useState(false);
@@ -47,6 +48,7 @@ const SegmentVideoPlayer = forwardRef<SegmentVideoPlayerHandle, SegmentVideoPlay
     const replay = async () => {
       const video = videoRef.current;
       if (!video) return;
+      onReplay?.();
       setError(false);
       video.currentTime = range.start;
       try {
