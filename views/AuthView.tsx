@@ -111,7 +111,7 @@ const AuthView: React.FC = () => {
         });
         if (error) throw error;
         setCanResendConfirmation(true);
-        setSuccessMsg('注册成功！请查收验证邮件，点击链接后将返回 OuiOui AI。');
+        setSuccessMsg('注册成功！请查收验证邮件，点击链接后将返回法语听记。');
       } else {
         const { error } = await supabase.auth.signInWithPassword({ email, password });
         if (error) throw error;
@@ -183,7 +183,7 @@ const AuthView: React.FC = () => {
           <div className="w-16 h-16 bg-primary rounded-2xl flex items-center justify-center shadow-xl shadow-primary/20 mb-4">
             <GraduationCap className="text-white w-9 h-9" />
           </div>
-          <h1 className="text-2xl font-black text-gray-800">OuiOui AI</h1>
+          <h1 className="text-2xl font-black text-gray-800">法语听记</h1>
           <p className="text-gray-400 text-sm mt-1">法语智能学习平台</p>
         </div>
 

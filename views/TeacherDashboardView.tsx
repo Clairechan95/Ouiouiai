@@ -342,7 +342,7 @@ const TeacherDashboardView: React.FC = () => {
       row.lastActive ? formatDateTime(row.lastActive) : '',
       rangeDays, 'Asia/Shanghai',
     ]));
-    downloadCsv(`OuiOui_${data?.classInfo.name || '班级'}_${rangeDays}天汇总.csv`, rows);
+    downloadCsv(`法语听记_${data?.classInfo.name || '班级'}_${rangeDays}天汇总.csv`, rows);
   };
 
   const exportEvents = () => {
@@ -369,7 +369,7 @@ const TeacherDashboardView: React.FC = () => {
         event.id, event.occurred_at, rangeDays,
       ]);
     });
-    downloadCsv(`OuiOui_${data.classInfo.name}_${rangeDays}天事件明细.csv`, rows);
+    downloadCsv(`法语听记_${data.classInfo.name}_${rangeDays}天事件明细.csv`, rows);
   };
 
   const exportListeningArchives = () => {
@@ -396,7 +396,7 @@ const TeacherDashboardView: React.FC = () => {
         attempt.personalExpression || '',
       ]));
     });
-    downloadCsv(`OuiOui_${data.classInfo.name}_听力学习档案.csv`, rows);
+    downloadCsv(`法语听记_${data.classInfo.name}_听力学习档案.csv`, rows);
   };
 
   if (!authLoading && !user) return <Navigate to="/auth" replace />;
@@ -411,7 +411,7 @@ const TeacherDashboardView: React.FC = () => {
     <div className="py-7 md:py-10">
       <header className="flex flex-col gap-5 border-b border-gray-100 pb-6 lg:flex-row lg:items-end lg:justify-between">
         <div>
-          <div className="flex items-center gap-2 text-primary"><GraduationCap className="h-5 w-5" /><span className="text-sm font-black">OuiOui 教师端</span></div>
+          <div className="flex items-center gap-2 text-primary"><GraduationCap className="h-5 w-5" /><span className="text-sm font-black">法语听记教师端</span></div>
           <h1 className="mt-2 text-3xl font-black text-gray-800">班级学习概况</h1>
           <p className="mt-2 text-sm text-gray-500">数据按北京时间统计，未登录使用不会归入具体学生。</p>
         </div>
@@ -523,7 +523,7 @@ const ManagementDialog: React.FC<ManagementDialogProps> = ({
     'create-class': { title: '新建班级', description: '创建后会自动生成一个新的班级邀请码。', submit: '创建班级' },
     'rename-class': { title: '修改班级名称', description: '只修改显示名称，不影响现有学生和学习记录。', submit: '保存名称' },
     'regenerate-invite': { title: '更换班级邀请码', description: '新邀请码生成后，旧邀请码将立即失效，已在班级中的学生不受影响。', submit: '确认更换' },
-    'add-learner': { title: '添加学习者', description: '输入学生注册 OuiOui 时使用的邮箱。未注册的学生请使用班级邀请码加入。', submit: '加入班级' },
+    'add-learner': { title: '添加学习者', description: '输入学生注册法语听记时使用的邮箱。未注册的学生请使用班级邀请码加入。', submit: '加入班级' },
     'edit-learner': { title: '编辑学习者信息', description: '姓名会同步到该学习者账号，学号仅用于当前班级管理。', submit: '保存信息' },
     'remove-learner': { title: '移出班级', description: '学习者将不再出现在当前班级中，但账号和既有学习记录都会保留。', submit: '确认移出' },
   }[mode];

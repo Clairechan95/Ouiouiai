@@ -88,7 +88,7 @@ const NotebookView: React.FC = () => {
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.setAttribute('download', `OuiOui_Lexicon_${new Date().toLocaleDateString()}.csv`);
+    link.setAttribute('download', `法语听记_生词本_${new Date().toLocaleDateString()}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);

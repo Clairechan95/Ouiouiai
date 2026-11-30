@@ -87,7 +87,7 @@ const WrongAnswerView: React.FC = () => {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `OuiOuiAI错题本_${new Date().toLocaleDateString('zh-CN').replace(/\//g, '-')}.csv`;
+    a.download = `法语听记错题本_${new Date().toLocaleDateString('zh-CN').replace(/\//g, '-')}.csv`;
     a.click();
     URL.revokeObjectURL(url);
     showToast('导出成功 ✓');

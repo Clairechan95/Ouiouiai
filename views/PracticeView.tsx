@@ -12,7 +12,7 @@ import { createLearningAttemptId, trackLearningEvent, LearningModule } from '../
 // 生成离线 HTML 朗读播放器
 const buildHTMLPlayer = (title: string, subtitle: string, items: { id: number; fr: string; cn: string }[]) => `<!DOCTYPE html>
 <html lang="zh"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>${title} · OuiOui AI</title>
+<title>${title} · 法语听记</title>
 <style>
 *{box-sizing:border-box;margin:0;padding:0}body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:#f4f6fb;padding:20px;color:#1a1a2e}
 h1{font-size:1.4rem;font-weight:900;margin-bottom:4px}
@@ -26,7 +26,7 @@ h1{font-size:1.4rem;font-weight:900;margin-bottom:4px}
 .num{min-width:28px;height:28px;background:#6366f1;color:#fff;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:.7rem;font-weight:900}
 .fr{font-size:.95rem;font-weight:600;margin-bottom:3px}.cn{font-size:.8rem;color:#888}
 </style></head><body>
-<h1>${title}</h1><p class="meta">${subtitle} · OuiOui AI 导出</p>
+<h1>${title}</h1><p class="meta">${subtitle} · 法语听记导出</p>
 <div class="ctrl">
   <button class="btn" onclick="playAll()">▶ 全部朗读</button>
   <button class="btn sec" onclick="stopAll()">■ 停止</button>
@@ -572,7 +572,7 @@ const PracticeView: React.FC = () => {
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `OuiOui_${selectedTheme}_${clozeData.title}.txt`;
+    link.download = `法语听记_${selectedTheme}_${clozeData.title}.txt`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -591,7 +591,7 @@ const PracticeView: React.FC = () => {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `OuiOui_${selectedTheme}_播放器.html`;
+    a.download = `法语听记_${selectedTheme}_播放器.html`;
     a.click();
     URL.revokeObjectURL(url);
     showToast('已导出 HTML 播放器，可在任意设备浏览器中打开收听');

@@ -341,7 +341,7 @@ const ResultView: React.FC = () => {
       </div>
       <div className="pt-4 border-t border-gray-100">
         <p className="text-[11px] text-gray-400 uppercase font-black tracking-widest mb-2">诊断提示</p>
-        <p className="text-[10px] text-gray-400 leading-tight">请检查网络后重试；国内网络将通过 OuiOui AI 代理访问 DeepSeek 服务。</p>
+        <p className="text-[10px] text-gray-400 leading-tight">请检查网络后重试；国内网络将通过法语听记代理访问 DeepSeek 服务。</p>
       </div>
     </div>
   );

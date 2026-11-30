@@ -170,10 +170,10 @@ const VoiceCheckModal: React.FC<VoiceCheckModalProps> = ({ onClose }) => {
 
               <div className="rounded-2xl bg-blue-50 border border-blue-100 p-4 text-sm text-blue-950 space-y-2">
                 <p className="font-black">安卓修复建议</p>
-                <p>1. 优先使用 Chrome 浏览器打开 OuiOui AI。</p>
+                <p>1. 优先使用 Chrome 浏览器打开法语听记。</p>
                 <p>2. 在系统设置搜索“文字转语音”或“TTS”，查看默认语音引擎。</p>
                 <p>3. 在语音引擎里安装或启用 French / Français / fr-FR。</p>
-                <p>4. 如果系统没有法语语音，OuiOui AI 会使用 MiniMax 云端法语语音兜底。</p>
+                <p>4. 如果系统没有法语语音，法语听记会使用 MiniMax 云端法语语音兜底。</p>
               </div>
 
               <div className="rounded-2xl bg-gray-50 p-4 text-xs text-gray-500">
