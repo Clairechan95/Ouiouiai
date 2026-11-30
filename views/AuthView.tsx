@@ -1,16 +1,24 @@
 
 import React, { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { GraduationCap, Mail, Lock, Eye, EyeOff, ArrowRight, CheckCircle, UserRound, UsersRound, Hash } from 'lucide-react';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { ArrowLeft, ArrowRight, CheckCircle, Eye, EyeOff, GraduationCap, Hash, KeyRound, Lock, Mail, UserRound, UsersRound } from 'lucide-react';
 import { supabase } from '../services/supabaseClient';
 
 const AUTH_EMAIL_REDIRECT_URL = 'https://ouiouiai.com/';
+type AuthMode = 'login' | 'register' | 'forgot' | 'reset';
+
+const initialMode = (): AuthMode => {
+  const query = window.location.hash.split('?')[1] ?? '';
+  return new URLSearchParams(query).get('mode') === 'reset' ? 'reset' : 'login';
+};
 
 const AuthView: React.FC = () => {
   const navigate = useNavigate();
-  const [mode, setMode] = useState<'login' | 'register'>('login');
+  const location = useLocation();
+  const [mode, setMode] = useState<AuthMode>(initialMode);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [displayName, setDisplayName] = useState('');
   const [studentNumber, setStudentNumber] = useState('');
   const [inviteCode, setInviteCode] = useState('');
@@ -22,12 +30,29 @@ const AuthView: React.FC = () => {
   const [canResendConfirmation, setCanResendConfirmation] = useState(false);
   const [loginSuccess, setLoginSuccess] = useState(false);
 
+  const switchMode = (nextMode: AuthMode) => {
+    setMode(nextMode);
+    setPassword('');
+    setConfirmPassword('');
+    setError('');
+    setSuccessMsg('');
+    setCanResendConfirmation(false);
+  };
+
   useEffect(() => {
     if (loginSuccess) {
       const t = setTimeout(() => navigate('/'), 1500);
       return () => clearTimeout(t);
     }
   }, [loginSuccess, navigate]);
+
+  useEffect(() => {
+    if (new URLSearchParams(location.search).get('mode') === 'reset') {
+      setMode('reset');
+      setError('');
+      setSuccessMsg('');
+    }
+  }, [location.search]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -37,6 +62,40 @@ const AuthView: React.FC = () => {
     setLoading(true);
 
     try {
+      if (mode === 'forgot') {
+        const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
+          redirectTo: AUTH_EMAIL_REDIRECT_URL,
+        });
+        if (error) throw error;
+        setSuccessMsg('如果该邮箱已注册，密码重置邮件将很快发送。请使用最新邮件中的链接。');
+        return;
+      }
+
+      if (mode === 'reset') {
+        if (password.length < 6) {
+          setError('新密码至少需要6位');
+          return;
+        }
+        if (password !== confirmPassword) {
+          setError('两次输入的密码不一致');
+          return;
+        }
+        const { data: sessionData } = await supabase.auth.getSession();
+        if (!sessionData.session) {
+          setError('重置链接已失效，请返回登录页重新发送邮件');
+          return;
+        }
+        const { error } = await supabase.auth.updateUser({ password });
+        if (error) throw error;
+        await supabase.auth.signOut();
+        window.history.replaceState(null, '', `${window.location.pathname}#/auth`);
+        setMode('login');
+        setPassword('');
+        setConfirmPassword('');
+        setSuccessMsg('密码已更新，请使用新密码登录。');
+        return;
+      }
+
       if (mode === 'register') {
         const { error } = await supabase.auth.signUp({
           email,
@@ -67,6 +126,9 @@ const AuthView: React.FC = () => {
       }
       else if (msg.includes('User already registered')) setError('该邮箱已注册，请直接登录');
       else if (msg.includes('Password should be')) setError('密码至少需要6位');
+      else if (msg.toLowerCase().includes('rate limit')) setError('发送过于频繁，请稍后再试');
+      else if (mode === 'reset') setError('密码更新失败，重置链接可能已经失效');
+      else if (mode === 'forgot') setError('重置邮件发送失败，请稍后再试');
       else setError(msg || '操作失败，请稍后重试');
     } finally {
       setLoading(false);
@@ -125,12 +187,24 @@ const AuthView: React.FC = () => {
           <p className="text-gray-400 text-sm mt-1">法语智能学习平台</p>
         </div>
 
-        {/* Tab */}
-        <div className="flex bg-gray-100 rounded-2xl p-1 mb-8">
+        {mode === 'forgot' || mode === 'reset' ? (
+          <div className="mb-7">
+            <button type="button" onClick={() => switchMode('login')} className="inline-flex min-h-10 items-center gap-2 text-sm font-bold text-gray-500 hover:text-primary">
+              <ArrowLeft className="h-4 w-4" />返回登录
+            </button>
+            <div className="mt-3 flex items-center gap-3">
+              <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-primary/10 text-primary"><KeyRound className="h-5 w-5" /></div>
+              <div>
+                <h2 className="text-lg font-black text-gray-800">{mode === 'forgot' ? '找回密码' : '设置新密码'}</h2>
+                <p className="mt-0.5 text-xs text-gray-400">{mode === 'forgot' ? '重置链接将发送至注册邮箱' : '请输入新的登录密码'}</p>
+              </div>
+            </div>
+          </div>
+        ) : <div className="flex bg-gray-100 rounded-2xl p-1 mb-8">
           {(['login', 'register'] as const).map(m => (
             <button
               key={m}
-              onClick={() => { setMode(m); setError(''); setSuccessMsg(''); setCanResendConfirmation(false); }}
+              onClick={() => switchMode(m)}
               className={`flex-1 py-2.5 rounded-xl font-bold text-sm transition-all ${
                 mode === m ? 'bg-white text-gray-800 shadow-sm' : 'text-gray-400'
               }`}
@@ -138,7 +212,7 @@ const AuthView: React.FC = () => {
               {m === 'login' ? '登录' : '注册'}
             </button>
           ))}
-        </div>
+        </div>}
 
         {/* Form */}
         <form onSubmit={handleSubmit} className="space-y-4">
@@ -181,8 +255,7 @@ const AuthView: React.FC = () => {
               </div>
             </>
           )}
-          {/* Email */}
-          <div className="relative">
+          {mode !== 'reset' && <div className="relative">
             <Mail className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-300" />
             <input
               type="email"
@@ -192,14 +265,13 @@ const AuthView: React.FC = () => {
               required
               className="w-full pl-12 pr-4 py-4 bg-white border border-gray-100 rounded-2xl text-gray-800 font-medium placeholder-gray-300 outline-none focus:border-primary focus:ring-2 focus:ring-primary/10 transition-all"
             />
-          </div>
+          </div>}
 
-          {/* Password */}
-          <div className="relative">
+          {mode !== 'forgot' && <div className="relative">
             <Lock className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-300" />
             <input
               type={showPwd ? 'text' : 'password'}
-              placeholder={mode === 'register' ? '设置密码（至少6位）' : '密码'}
+              placeholder={mode === 'register' ? '设置密码（至少6位）' : mode === 'reset' ? '新密码（至少6位）' : '密码'}
               value={password}
               onChange={e => setPassword(e.target.value)}
               required
@@ -212,7 +284,23 @@ const AuthView: React.FC = () => {
             >
               {showPwd ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
             </button>
-          </div>
+          </div>}
+
+          {mode === 'reset' && <div className="relative">
+            <Lock className="absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-gray-300" />
+            <input
+              type={showPwd ? 'text' : 'password'}
+              placeholder="再次输入新密码"
+              value={confirmPassword}
+              onChange={e => setConfirmPassword(e.target.value)}
+              required
+              className="w-full rounded-2xl border border-gray-100 bg-white py-4 pl-12 pr-4 font-medium text-gray-800 outline-none transition-all placeholder:text-gray-300 focus:border-primary focus:ring-2 focus:ring-primary/10"
+            />
+          </div>}
+
+          {mode === 'login' && <div className="flex justify-end">
+            <button type="button" onClick={() => switchMode('forgot')} className="min-h-9 text-sm font-bold text-primary hover:underline">忘记密码？</button>
+          </div>}
 
           {/* Error / Success */}
           {error && (
@@ -250,21 +338,20 @@ const AuthView: React.FC = () => {
               <div className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
             ) : (
               <>
-                {mode === 'login' ? '登录' : '创建账号'}
+                {mode === 'login' ? '登录' : mode === 'register' ? '创建账号' : mode === 'forgot' ? '发送重置邮件' : '更新密码'}
                 <ArrowRight className="w-5 h-5" />
               </>
             )}
           </button>
         </form>
 
-        {/* Skip */}
-        <p className="text-center mt-6 text-gray-400 text-sm">
+        {mode !== 'reset' && <p className="text-center mt-6 text-gray-400 text-sm">
           不登录也可以{' '}
           <a href="#/" className="text-primary font-bold hover:underline">
             直接使用
           </a>
           （数据仅存本地）
-        </p>
+        </p>}
       </div>
     </div>
   );

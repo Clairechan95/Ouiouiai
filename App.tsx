@@ -189,6 +189,9 @@ const App: React.FC = () => {
       if (newUser) startLearningAnalytics(newUser.id);
       setUser(newUser);
       if (_event === 'INITIAL_SESSION') setAuthLoading(false);
+      if (_event === 'PASSWORD_RECOVERY') {
+        window.location.hash = '/auth?mode=reset';
+      }
       if (_event === 'SIGNED_IN' && newUser) {
         window.setTimeout(() => { if (accountUserRef.current === newUser.id) void loadCloudData(); }, 0);
       }
