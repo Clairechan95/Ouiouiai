@@ -88,7 +88,8 @@ const eventDetail = (event: TeacherEvent) => {
     return [text('step_label'), text('clip_label'), replayNumber ? `第 ${replayNumber} 次主动重听` : '主动重听'].filter(Boolean).join(' · ');
   }
   if (event.event_type === 'support_opened') {
-    return [text('speaker_name'), text('support_label') && `打开${text('support_label')}`].filter(Boolean).join(' · ');
+    const context = text('speaker_name') || text('clip_label') || text('section_label');
+    return [context, text('support_label') && `打开${text('support_label')}`].filter(Boolean).join(' · ');
   }
   if (event.event_type === 'lesson_started' || event.event_type === 'lesson_completed') {
     return text('course_title') || event.target_id || '';

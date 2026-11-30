@@ -17,6 +17,7 @@ interface SegmentAudioPlayerProps {
   artwork?: string;
   artworkAlt?: string;
   onPlaybackError?: (reason: 'load' | 'play') => void;
+  onReplay?: () => void;
 }
 
 const formatTime = (seconds: number) => {
@@ -25,7 +26,7 @@ const formatTime = (seconds: number) => {
 };
 
 const SegmentAudioPlayer = forwardRef<SegmentAudioPlayerHandle, SegmentAudioPlayerProps>(
-  ({ src, range, artwork, artworkAlt = '', onPlaybackError }, ref) => {
+  ({ src, range, artwork, artworkAlt = '', onPlaybackError, onReplay }, ref) => {
     const audioRef = useRef<HTMLAudioElement>(null);
     const [progress, setProgress] = useState(0);
     const [error, setError] = useState(false);
@@ -48,6 +49,7 @@ const SegmentAudioPlayer = forwardRef<SegmentAudioPlayerHandle, SegmentAudioPlay
     const replay = async () => {
       const audio = audioRef.current;
       if (!audio) return;
+      onReplay?.();
       setError(false);
       audio.currentTime = range.start;
       try {

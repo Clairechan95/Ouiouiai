@@ -4,8 +4,8 @@ import { Link } from 'react-router-dom';
 import SegmentVideoPlayer, { SegmentVideoPlayerHandle } from '../components/SegmentVideoPlayer';
 import VocabularyRescue from '../components/VocabularyRescue';
 import { useAppContext } from '../App';
-import { trackLearningEvent } from '../services/learningAnalyticsService';
 import { useListeningProgress } from '../hooks/useListeningProgress';
+import { ListeningProcessProgress, useListeningProcessAnalytics } from '../hooks/useListeningProcessAnalytics';
 import { loadLocalListeningRecord } from '../services/listeningProgressService';
 import { dictationAnswersMatch, withoutFrenchAccents } from '../services/frenchAnswerService';
 import {
@@ -65,13 +65,12 @@ type DirectionsProgress = {
   shownTranslations: DirectionClipId[];
   reflection: string[];
   personalExpression: string;
+  analytics?: ListeningProcessProgress;
 };
 
 const ListeningDirectionsView: React.FC = () => {
   const { user } = useAppContext();
   const playerRef = useRef<SegmentVideoPlayerHandle>(null);
-  const analyticsStartedRef = useRef(false);
-  const analyticsCompletedRef = useRef(false);
   const [initialRecord] = useState(() => loadLocalListeningRecord<DirectionsProgress>('demander-son-chemin', user?.id));
   const initial = initialRecord?.progressState;
   const [step, setStep] = useState(initial?.step ?? 0);
@@ -93,26 +92,13 @@ const ListeningDirectionsView: React.FC = () => {
   const [reflection, setReflection] = useState<Set<string>>(new Set(initial?.reflection ?? []));
   const [personalExpression, setPersonalExpression] = useState(initial?.personalExpression ?? EXPRESSION_MODELS[0].text);
   const [completedAt, setCompletedAt] = useState<string | null>(initialRecord?.completedAt ?? null);
-
-  useEffect(() => {
-    if (!user?.id || analyticsStartedRef.current) return;
-    analyticsStartedRef.current = true;
-    trackLearningEvent('lesson_started', 'listening', {
-      ownerUserId: user.id,
-      targetId: 'demander-son-chemin',
-      properties: { content_version: 1 },
-    });
-  }, [user?.id]);
-
-  useEffect(() => {
-    if (step !== 5 || !user?.id || analyticsCompletedRef.current) return;
-    analyticsCompletedRef.current = true;
-    trackLearningEvent('lesson_completed', 'listening', {
-      ownerUserId: user.id,
-      targetId: 'demander-son-chemin',
-      properties: { content_version: 1 },
-    });
-  }, [step, user?.id]);
+  const processAnalytics = useListeningProcessAnalytics({
+    courseId: 'demander-son-chemin',
+    courseTitle: 'Demander son chemin',
+    userId: user?.id,
+    completed: step === 5,
+    initial: initial?.analytics,
+  });
 
   useEffect(() => {
     if (step === 5) setCompletedAt((current) => current ?? new Date().toISOString());
@@ -126,11 +112,7 @@ const ListeningDirectionsView: React.FC = () => {
   };
 
   const trackVideoError = (reason: 'load' | 'play', clipId: DirectionClipId) => {
-    trackLearningEvent('media_error', 'listening', {
-      ownerUserId: user?.id,
-      targetId: `demander-son-chemin:${clipId}`,
-      properties: { media: 'video', reason, step },
-    });
+    processAnalytics.trackMediaError(reason, 'video', clipId, step);
   };
 
   const nextClip = (current: DirectionClipId, done: Set<DirectionClipId>) => {
@@ -157,6 +139,13 @@ const ListeningDirectionsView: React.FC = () => {
 
   const finishTarget = () => {
     if (!routeComplete) return;
+    processAnalytics.trackAnswer(
+      `demander-son-chemin:route:${targetId}`,
+      '定向再听',
+      `${target.name}：路线顺序`,
+      routeCorrect,
+      { clip_id: targetId },
+    );
     const done = new Set<DirectionClipId>(completedTargets).add(targetId);
     setCompletedTargets(done);
     const next = nextClip(targetId, done);
@@ -166,6 +155,12 @@ const ListeningDirectionsView: React.FC = () => {
   const checkDictation = () => {
     if (!reviewed.has(dictationId)) {
       if (!fieldsFor(dictationId).some((field) => inputs[field.id]?.trim())) return;
+      fieldsFor(dictationId).forEach((field) => {
+        const value = inputs[field.id] ?? '';
+        const correct = dictationAnswersMatch(value, field.answer);
+        const errorType = correct ? 'none' : !value.trim() ? 'blank' : withoutFrenchAccents(value) === withoutFrenchAccents(field.answer) ? 'accent' : 'spelling';
+        processAnalytics.trackAnswer(`demander-son-chemin:dictation:${field.id}`, '关键词听写', `${dictation.name}：${field.label}`, correct, { clip_id: dictationId, error_type: errorType });
+      });
       setReviewed((current) => new Set<DirectionClipId>(current).add(dictationId));
       return;
     }
@@ -221,7 +216,8 @@ const ListeningDirectionsView: React.FC = () => {
     shownTranslations: Array.from(shownTranslations),
     reflection: Array.from(reflection),
     personalExpression,
-  }), [completedTargets, comprehensionAnswers, comprehensionSubmitted, dictationId, gist, inputs, maxStep, personalExpression, predictions, reflection, reviewed, routeSelections, shownTranslations, step, supportLevels, targetId, verificationClipId, visibleQuestionHelp]);
+    analytics: processAnalytics.progress,
+  }), [completedTargets, comprehensionAnswers, comprehensionSubmitted, dictationId, gist, inputs, maxStep, personalExpression, predictions, processAnalytics.progress, reflection, reviewed, routeSelections, shownTranslations, step, supportLevels, targetId, verificationClipId, visibleQuestionHelp]);
 
   const learningArchive = useMemo(() => step !== 5 ? null : ({
     courseTitle: 'Demander son chemin',
@@ -263,6 +259,7 @@ const ListeningDirectionsView: React.FC = () => {
       setShownTranslations(new Set(restored.shownTranslations ?? []));
       setReflection(new Set(restored.reflection ?? []));
       setPersonalExpression(restored.personalExpression ?? EXPRESSION_MODELS[0].text);
+      processAnalytics.restore(restored.analytics);
       setCompletedAt(record.completedAt);
     },
   });
@@ -309,12 +306,12 @@ const ListeningDirectionsView: React.FC = () => {
         <div className="mt-5 space-y-7">
           {DIRECTION_CLIPS.map((clip, index) => <section key={clip.id} className="border-b border-gray-100 pb-7 last:border-0 last:pb-0">
             <div className="mb-3"><h3 className="font-black text-gray-800">情境 {index + 1}</h3><p className="mt-1 text-xs text-gray-400">街头问路 · 完整原速视频</p></div>
-            <SegmentVideoPlayer src={clip.video} range={neutralRange(clip.id)} onPlaybackError={(reason) => trackVideoError(reason, clip.id)} />
+            <SegmentVideoPlayer src={clip.video} range={neutralRange(clip.id)} onPlaybackError={(reason) => trackVideoError(reason, clip.id)} onReplay={() => processAnalytics.trackReplay(`1:${clip.id}`, clip.id, `情境 ${index + 1} · 完整片段`, 1, STEPS[1])} />
           </section>)}
         </div>
         <h3 className="mt-7 font-black text-gray-800">两段视频的共同任务是什么？</h3>
         <div className="mt-3 space-y-2">{DIRECTIONS_GIST_OPTIONS.map((option, index) => <button key={option} type="button" onClick={() => setGist(index)} className={`min-h-12 w-full rounded-lg border px-4 text-left text-sm font-bold ${gist === index ? 'border-primary bg-indigo-50 text-primary' : 'border-gray-200 bg-white text-gray-600'}`}>{option}</button>)}</div>
-        <button type="button" disabled={gist === null} onClick={() => go(2)} className="mt-6 min-h-12 w-full rounded-lg bg-primary font-black text-white disabled:bg-gray-200">提交并核验</button>
+        <button type="button" disabled={gist === null} onClick={() => { processAnalytics.trackAnswer('demander-son-chemin:gist', '初听理解', '两段视频的共同任务', gist === 0, { selected_answer: gist }); go(2); }} className="mt-6 min-h-12 w-full rounded-lg bg-primary font-black text-white disabled:bg-gray-200">提交并核验</button>
       </section>
     );
 
@@ -324,14 +321,14 @@ const ListeningDirectionsView: React.FC = () => {
         <h2 className="mt-2 text-2xl font-black text-gray-800">抓住目的地、方向与地标</h2>
         <p className={`mt-4 rounded-lg p-3 text-sm font-bold ${gist === 0 ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>{gist === 0 ? '主旨判断正确。两段视频都在完成“询问并说明路线”的任务。' : '参考答案：两位路人分别询问火车站和巴黎银行的位置，并听取路线指引。'}</p>
         <div className="mt-5">{clipTabs(verificationClipId, setVerificationClipId, comprehensionSubmitted)}</div>
-        <div className="mt-4"><SegmentVideoPlayer src={verificationClip.video} range={comprehensionSubmitted ? verificationClip.range : neutralRange(verificationClip.id)} onPlaybackError={(reason) => trackVideoError(reason, verificationClip.id)} /></div>
+        <div className="mt-4"><SegmentVideoPlayer src={verificationClip.video} range={comprehensionSubmitted ? verificationClip.range : neutralRange(verificationClip.id)} onPlaybackError={(reason) => trackVideoError(reason, verificationClip.id)} onReplay={() => processAnalytics.trackReplay(`2:${verificationClip.id}`, verificationClip.id, `${verificationClip.name} · 内容核验`, 2, STEPS[2])} /></div>
         <div className="mt-7 space-y-5">{DIRECTIONS_COMPREHENSION_QUESTIONS.map((question, questionIndex) => {
           const selected = comprehensionAnswers[question.id];
           const clip = DIRECTION_CLIPS.find((item) => item.id === question.clipId)!;
           return <section key={question.id} className="border-b border-gray-100 pb-5 last:border-0 last:pb-0">
             <p className="text-xs font-black text-primary">{comprehensionSubmitted ? clip.name : `情境 ${DIRECTION_CLIPS.findIndex((item) => item.id === question.clipId) + 1}`}</p>
             <h3 className="mt-1 text-sm font-black leading-6 text-gray-800"><span className="mr-2 text-primary">{questionIndex + 1}.</span>{question.prompt}</h3>
-            <button type="button" aria-expanded={visibleQuestionHelp.has(question.id)} onClick={() => setVisibleQuestionHelp((current) => { const next = new Set(current); next.has(question.id) ? next.delete(question.id) : next.add(question.id); return next; })} className="mt-2 min-h-10 text-xs font-bold text-primary">{visibleQuestionHelp.has(question.id) ? '收起题意帮助' : '看不懂题目？查看题意帮助'}</button>
+            <button type="button" aria-expanded={visibleQuestionHelp.has(question.id)} onClick={() => setVisibleQuestionHelp((current) => { const next = new Set(current); if (next.has(question.id)) next.delete(question.id); else { next.add(question.id); processAnalytics.trackSupport(`question:${question.id}`, '题意帮助', { question_label: question.prompt }); } return next; })} className="mt-2 min-h-10 text-xs font-bold text-primary">{visibleQuestionHelp.has(question.id) ? '收起题意帮助' : '看不懂题目？查看题意帮助'}</button>
             {visibleQuestionHelp.has(question.id) && <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs leading-5 text-amber-800">{question.promptHelp}</p>}
             <div className="mt-3 grid gap-2">{question.options.map((option) => {
               const isSelected = selected === option;
@@ -342,7 +339,7 @@ const ListeningDirectionsView: React.FC = () => {
             {comprehensionSubmitted && <p className={`mt-3 text-xs font-bold ${selected === question.answer ? 'text-emerald-600' : 'text-gray-500'}`}>{selected === question.answer ? `正确 · ${question.focus}` : `再听提示 · ${question.focus}`}</p>}
           </section>;
         })}</div>
-        <button type="button" disabled={!comprehensionSubmitted && Object.keys(comprehensionAnswers).length < DIRECTIONS_COMPREHENSION_QUESTIONS.length} onClick={() => comprehensionSubmitted ? go(3) : setComprehensionSubmitted(true)} className="mt-6 min-h-12 w-full rounded-lg bg-primary font-black text-white disabled:bg-gray-200">{comprehensionSubmitted ? '进入定向再听' : '提交并查看答案'}</button>
+        <button type="button" disabled={!comprehensionSubmitted && Object.keys(comprehensionAnswers).length < DIRECTIONS_COMPREHENSION_QUESTIONS.length} onClick={() => { if (comprehensionSubmitted) { go(3); return; } DIRECTIONS_COMPREHENSION_QUESTIONS.forEach((question) => processAnalytics.trackAnswer(`demander-son-chemin:verification:${question.id}`, '第一次核验', question.prompt, comprehensionAnswers[question.id] === question.answer, { clip_id: question.clipId })); setComprehensionSubmitted(true); }} className="mt-6 min-h-12 w-full rounded-lg bg-primary font-black text-white disabled:bg-gray-200">{comprehensionSubmitted ? '进入定向再听' : '提交并查看答案'}</button>
       </section>
     );
 
@@ -352,10 +349,10 @@ const ListeningDirectionsView: React.FC = () => {
         <h2 className="mt-2 text-2xl font-black text-gray-800">{target.name} · 重建路线</h2>
         <p className="mt-2 text-sm text-gray-500">{target.prompt}</p>
         <div className="mt-5">{clipTabs(targetId, setTargetId)}</div>
-        <div className="mt-5"><SegmentVideoPlayer ref={playerRef} src={target.video} range={target.range} onPlaybackError={(reason) => trackVideoError(reason, target.id)} /></div>
+        <div className="mt-5"><SegmentVideoPlayer ref={playerRef} src={target.video} range={target.range} onPlaybackError={(reason) => trackVideoError(reason, target.id)} onReplay={() => processAnalytics.trackReplay(`3:${targetId}`, targetId, `${target.name} · 路线重建`, 3, STEPS[3])} /></div>
         <div className="mt-5 grid gap-2 sm:grid-cols-5">{[
           ['1', '原速再听'], ['2', '显示关键词'], ['3', '缺词字幕'], ['4', '完整字幕'], ['5', '中文翻译'],
-        ].map(([level, label]) => <button key={level} type="button" onClick={() => { const value = Number(level); if (value === 1) playerRef.current?.replay(); else setSupportLevels((current) => ({ ...current, [targetId]: Math.max(current[targetId] ?? 0, value) })); }} className={`min-h-11 rounded-lg border px-2 text-xs font-black ${supportLevel >= Number(level) && Number(level) > 1 ? 'border-primary bg-indigo-50 text-primary' : 'border-gray-200 bg-white text-gray-600'}`}>{level}. {label}</button>)}</div>
+        ].map(([level, label]) => <button key={level} type="button" onClick={() => { const value = Number(level); if (value === 1) playerRef.current?.replay(); else { processAnalytics.trackSupport(`${targetId}:support-${value}`, label, { clip_id: targetId, clip_name: target.name, support_level: value }); setSupportLevels((current) => ({ ...current, [targetId]: Math.max(current[targetId] ?? 0, value) })); } }} className={`min-h-11 rounded-lg border px-2 text-xs font-black ${supportLevel >= Number(level) && Number(level) > 1 ? 'border-primary bg-indigo-50 text-primary' : 'border-gray-200 bg-white text-gray-600'}`}>{level}. {label}</button>)}</div>
         {supportLevel >= 2 && <div className="mt-4 rounded-lg bg-gray-50 p-4 text-sm leading-7 text-gray-700">{supportLevel === 2 && <><strong className="text-primary">关键词：</strong>{target.keywords.join(' · ')}</>}{supportLevel === 3 && target.gapTranscript}{supportLevel === 4 && target.transcript}{supportLevel >= 5 && <><p>{target.transcript}</p><p className="mt-2 text-gray-500">{target.translation}</p></>}</div>}
         <div className="mt-6 border-t border-gray-100 pt-5">
           <div className="flex items-center justify-between gap-3"><div><h3 className="flex items-center gap-2 font-black text-gray-800"><MapPin className="h-4 w-4 text-primary" />按听到的顺序排列路线</h3><p className="mt-1 text-xs text-gray-400">点击下方短语，依次放入路线。</p></div><button type="button" onClick={() => setRouteSelections((current) => ({ ...current, [targetId]: [] }))} className="inline-flex min-h-10 items-center gap-1 rounded-lg border border-gray-200 px-3 text-xs font-bold text-gray-500"><RotateCcw className="h-3.5 w-3.5" />重置</button></div>
@@ -363,7 +360,7 @@ const ListeningDirectionsView: React.FC = () => {
           <div className="mt-3 grid gap-2 sm:grid-cols-2">{target.routeChoices.map((item) => <button key={item} type="button" disabled={selectedRoute.includes(item)} onClick={() => selectRouteStep(item)} className="min-h-11 rounded-lg border border-gray-200 bg-white px-3 text-left text-sm font-bold text-gray-600 disabled:bg-gray-100 disabled:text-gray-300">{item}</button>)}</div>
           {routeComplete && <p className={`mt-3 rounded-lg p-3 text-sm font-bold ${routeCorrect ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-800'}`}>{routeCorrect ? '路线顺序正确。' : `顺序需要调整。参考：${target.routeAnswer.join(' → ')}`}</p>}
         </div>
-        <VocabularyRescue speaker={target} onReplay={() => playerRef.current?.replay()} onOpen={() => {}} courseName="Demander son chemin" themes={['听力课', '问路与指路']} />
+        <VocabularyRescue speaker={target} onReplay={() => playerRef.current?.replay()} onOpen={(entry) => processAnalytics.trackSupport(`${targetId}:vocabulary:${entry.id}`, '词汇救援', { clip_id: targetId, vocabulary: entry.display })} courseName="Demander son chemin" themes={['听力课', '问路与指路']} />
         <button type="button" disabled={!routeComplete} onClick={finishTarget} className="mt-6 min-h-12 w-full rounded-lg bg-primary font-black text-white disabled:bg-gray-200">{nextClip(targetId, new Set<DirectionClipId>(completedTargets).add(targetId)) ? `听下一段：${nextClip(targetId, new Set<DirectionClipId>(completedTargets).add(targetId))!.name}` : '完成定向再听'}</button>
       </section>
     );
@@ -375,14 +372,14 @@ const ListeningDirectionsView: React.FC = () => {
         <h2 className="mt-2 text-2xl font-black text-gray-800">听写“{dictation.name}”中的路线词</h2>
         <p className="mt-2 text-sm text-gray-500">完整法语语境已经保留，只填写空缺词；中文翻译按需查看。</p>
         <div className="mt-5">{clipTabs(dictationId, setDictationId)}</div>
-        <div className="mt-5"><SegmentVideoPlayer src={dictation.video} range={dictation.range} onPlaybackError={(reason) => trackVideoError(reason, dictation.id)} /></div>
+        <div className="mt-5"><SegmentVideoPlayer src={dictation.video} range={dictation.range} onPlaybackError={(reason) => trackVideoError(reason, dictation.id)} onReplay={() => processAnalytics.trackReplay(`4:${dictationId}`, dictationId, `${dictation.name} · 关键词听写`, 4, STEPS[4])} /></div>
         <div className="mt-6 rounded-lg border border-gray-200 bg-white p-4 text-base leading-[3.2] text-gray-700">{dictation.dictationTemplate.map((part, index) => {
           if (typeof part === 'string') return <React.Fragment key={`${part}-${index}`}>{part}</React.Fragment>;
           const blankNumber = dictation.dictationTemplate.slice(0, index).filter((item) => typeof item !== 'string').length + 1;
           const isCorrect = dictationAnswersMatch(inputs[part.id] ?? '', part.answer);
           return <span key={part.id} className="inline-block"><input value={inputs[part.id] ?? ''} disabled={isReviewed} onChange={(event) => setInputs((current) => ({ ...current, [part.id]: event.target.value }))} placeholder={`第${blankNumber}空`} aria-label={`${dictation.name}第${blankNumber}空`} className={`mx-1 h-10 w-32 rounded-md border px-2 text-center text-sm font-bold ${isReviewed ? isCorrect ? 'border-emerald-400 bg-emerald-50 text-emerald-700' : 'border-red-300 bg-red-50 text-red-600' : 'border-gray-300'}`} />{isReviewed && !isCorrect && <span className="mr-2 text-xs font-bold text-emerald-600">{part.answer}</span>}</span>;
         })}</div>
-        {!isReviewed && <button type="button" aria-expanded={shownTranslations.has(dictationId)} onClick={() => setShownTranslations((current) => { const next = new Set(current); next.has(dictationId) ? next.delete(dictationId) : next.add(dictationId); return next; })} className="mt-3 min-h-11 text-sm font-bold text-primary">{shownTranslations.has(dictationId) ? '收起中文翻译' : '需要帮助？显示中文翻译'}</button>}
+        {!isReviewed && <button type="button" aria-expanded={shownTranslations.has(dictationId)} onClick={() => setShownTranslations((current) => { const next = new Set(current); if (next.has(dictationId)) next.delete(dictationId); else { next.add(dictationId); processAnalytics.trackSupport(`${dictationId}:dictation-translation`, '关键词听写中文翻译', { clip_id: dictationId }); } return next; })} className="mt-3 min-h-11 text-sm font-bold text-primary">{shownTranslations.has(dictationId) ? '收起中文翻译' : '需要帮助？显示中文翻译'}</button>}
         {!isReviewed && shownTranslations.has(dictationId) && <p className="rounded-lg bg-amber-50 p-3 text-sm leading-6 text-amber-900">{dictation.translation}</p>}
         {isReviewed && <div className="mt-4 rounded-lg bg-indigo-50 p-4 text-sm leading-7 text-gray-700"><p className="text-xs font-black text-primary">完整答案</p><p className="mt-1">{dictation.transcript}</p><p className="mt-3 border-t border-indigo-100 pt-3 text-gray-500">{dictation.translation}</p></div>}
         <button type="button" onClick={checkDictation} className="mt-6 min-h-12 w-full rounded-lg bg-primary font-black text-white">{!isReviewed ? `核对 ${dictation.name}` : nextClip(dictationId, new Set<DirectionClipId>(reviewed).add(dictationId)) ? `听写下一段：${nextClip(dictationId, new Set<DirectionClipId>(reviewed).add(dictationId))!.name}` : '查看学习反思'}</button>

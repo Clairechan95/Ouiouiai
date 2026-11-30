@@ -4,8 +4,8 @@ import { Link } from 'react-router-dom';
 import SegmentVideoPlayer, { SegmentVideoPlayerHandle } from '../components/SegmentVideoPlayer';
 import VocabularyRescue from '../components/VocabularyRescue';
 import { useAppContext } from '../App';
-import { trackLearningEvent } from '../services/learningAnalyticsService';
 import { useListeningProgress } from '../hooks/useListeningProgress';
+import { ListeningProcessProgress, useListeningProcessAnalytics } from '../hooks/useListeningProcessAnalytics';
 import { loadLocalListeningRecord } from '../services/listeningProgressService';
 import { dictationAnswersMatch, withoutFrenchAccents } from '../services/frenchAnswerService';
 import {
@@ -46,6 +46,7 @@ type ReasonsProgress = {
   shownDictationTranslations: ReasonSectionId[];
   reflection: string[];
   personalExpression: string;
+  analytics?: ListeningProcessProgress;
 };
 const fieldsFor = (sectionId: ReasonSectionId) => {
   const section = REASON_SECTIONS.find((item) => item.id === sectionId)!;
@@ -55,8 +56,6 @@ const fieldsFor = (sectionId: ReasonSectionId) => {
 const ListeningReasonsView: React.FC = () => {
   const { user } = useAppContext();
   const playerRef = useRef<SegmentVideoPlayerHandle>(null);
-  const analyticsStartedRef = useRef(false);
-  const analyticsCompletedRef = useRef(false);
   const [initialRecord] = useState(() => loadLocalListeningRecord<ReasonsProgress>('pourquoi-francais', user?.id));
   const initial = initialRecord?.progressState;
   const [step, setStep] = useState(initial?.step ?? 0);
@@ -76,37 +75,20 @@ const ListeningReasonsView: React.FC = () => {
   const [reflection, setReflection] = useState<Set<string>>(new Set(initial?.reflection ?? []));
   const [personalExpression, setPersonalExpression] = useState(initial?.personalExpression ?? PERSONAL_EXPRESSION_MODELS[0].text);
   const [completedAt, setCompletedAt] = useState<string | null>(initialRecord?.completedAt ?? null);
-
-  useEffect(() => {
-    if (!user?.id || analyticsStartedRef.current) return;
-    analyticsStartedRef.current = true;
-    trackLearningEvent('lesson_started', 'listening', {
-      ownerUserId: user.id,
-      targetId: 'pourquoi-francais',
-      properties: { content_version: 1 },
-    });
-  }, [user?.id]);
-
-  useEffect(() => {
-    if (step !== 5 || !user?.id || analyticsCompletedRef.current) return;
-    analyticsCompletedRef.current = true;
-    trackLearningEvent('lesson_completed', 'listening', {
-      ownerUserId: user.id,
-      targetId: 'pourquoi-francais',
-      properties: { content_version: 1 },
-    });
-  }, [step, user?.id]);
+  const processAnalytics = useListeningProcessAnalytics({
+    courseId: 'pourquoi-francais',
+    courseTitle: 'Pourquoi choisir le français ?',
+    userId: user?.id,
+    completed: step === 5,
+    initial: initial?.analytics,
+  });
 
   useEffect(() => {
     if (step === 5) setCompletedAt((current) => current ?? new Date().toISOString());
   }, [step]);
 
   const trackVideoError = (reason: 'load' | 'play') => {
-    trackLearningEvent('media_error', 'listening', {
-      ownerUserId: user?.id,
-      targetId: 'pourquoi-francais',
-      properties: { media: 'video', reason, step },
-    });
+    processAnalytics.trackMediaError(reason, 'video', step === 3 ? targetId : step === 4 ? dictationId : 'full', step);
   };
 
   const target = REASON_SECTIONS.find((item) => item.id === targetId)!;
@@ -136,6 +118,18 @@ const ListeningReasonsView: React.FC = () => {
   const checkDictation = () => {
     if (!reviewed.has(dictationId)) {
       if (!fieldsFor(dictationId).some((field) => inputs[field.id]?.trim())) return;
+      fieldsFor(dictationId).forEach((field) => {
+        const value = inputs[field.id] ?? '';
+        const correct = dictationAnswersMatch(value, field.answer);
+        const errorType = correct ? 'none' : !value.trim() ? 'blank' : withoutFrenchAccents(value) === withoutFrenchAccents(field.answer) ? 'accent' : 'spelling';
+        processAnalytics.trackAnswer(
+          `pourquoi-francais:dictation:${field.id}`,
+          '关键词听写',
+          `${dictation.name}：${field.label}`,
+          correct,
+          { section_id: dictationId, error_type: errorType },
+        );
+      });
       setReviewed((current) => new Set<ReasonSectionId>(current).add(dictationId));
       return;
     }
@@ -178,7 +172,8 @@ const ListeningReasonsView: React.FC = () => {
     shownDictationTranslations: Array.from(shownDictationTranslations),
     reflection: Array.from(reflection),
     personalExpression,
-  }), [completedTargets, comprehensionAnswers, comprehensionSubmitted, dictationId, gist, inputs, maxStep, personalExpression, predictions, reflection, reviewed, shownDictationTranslations, step, supportLevels, targetId, visibleQuestionHelp]);
+    analytics: processAnalytics.progress,
+  }), [completedTargets, comprehensionAnswers, comprehensionSubmitted, dictationId, gist, inputs, maxStep, personalExpression, predictions, processAnalytics.progress, reflection, reviewed, shownDictationTranslations, step, supportLevels, targetId, visibleQuestionHelp]);
 
   const learningArchive = useMemo(() => step !== 5 ? null : ({
     courseTitle: 'Pourquoi choisir le français ?',
@@ -217,6 +212,7 @@ const ListeningReasonsView: React.FC = () => {
       setShownDictationTranslations(new Set(restored.shownDictationTranslations ?? []));
       setReflection(new Set(restored.reflection ?? []));
       setPersonalExpression(restored.personalExpression ?? PERSONAL_EXPRESSION_MODELS[0].text);
+      processAnalytics.restore(restored.analytics);
       setCompletedAt(record.completedAt);
     },
   });
@@ -248,9 +244,9 @@ const ListeningReasonsView: React.FC = () => {
       <section>
         <p className="text-sm font-bold text-primary">整体初听 · Écoute globale</p>
         <h2 className="mt-2 text-2xl font-black text-gray-800">先抓住大家在谈什么</h2>
-        <div className="mt-5"><SegmentVideoPlayer src={REASONS_VIDEO} range={REASONS_FULL_RANGE} maskSubtitles onPlaybackError={trackVideoError} /></div>
+        <div className="mt-5"><SegmentVideoPlayer src={REASONS_VIDEO} range={REASONS_FULL_RANGE} maskSubtitles onPlaybackError={trackVideoError} onReplay={() => processAnalytics.trackReplay('1:full', 'full', '完整视频', 1, STEPS[1])} /></div>
         <div className="mt-6 space-y-2">{REASONS_GIST_OPTIONS.map((option, index) => <button key={option} type="button" onClick={() => setGist(index)} className={`min-h-12 w-full rounded-lg border px-4 text-left text-sm font-bold ${gist === index ? 'border-primary bg-indigo-50 text-primary' : 'border-gray-200 bg-white text-gray-600'}`}>{option}</button>)}</div>
-        <button type="button" disabled={gist === null} onClick={() => go(2)} className="mt-6 min-h-12 w-full rounded-lg bg-primary font-black text-white disabled:bg-gray-200">提交并核验</button>
+        <button type="button" disabled={gist === null} onClick={() => { processAnalytics.trackAnswer('pourquoi-francais:gist', '初听理解', '受访者谈论的主题', gist === 0, { selected_answer: gist }); go(2); }} className="mt-6 min-h-12 w-full rounded-lg bg-primary font-black text-white disabled:bg-gray-200">提交并核验</button>
       </section>
     );
 
@@ -260,12 +256,12 @@ const ListeningReasonsView: React.FC = () => {
         <h2 className="mt-2 text-2xl font-black text-gray-800">再次听，抓住关键词与核心内容</h2>
         <p className="mt-2 text-sm text-gray-500">根据听到的法语选择答案，重点辨认关键词并理解主要内容。</p>
         <p className={`mt-4 rounded-lg p-3 text-sm font-bold ${gist === 0 ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>{gist === 0 ? '主旨判断正确。' : '参考答案：受访者谈法语给人的感受，以及它带来的文化和交流机会。'}</p>
-        <div className="mt-5"><SegmentVideoPlayer src={REASONS_VIDEO} range={REASONS_FULL_RANGE} maskSubtitles onPlaybackError={trackVideoError} /></div>
+        <div className="mt-5"><SegmentVideoPlayer src={REASONS_VIDEO} range={REASONS_FULL_RANGE} maskSubtitles onPlaybackError={trackVideoError} onReplay={() => processAnalytics.trackReplay('2:full', 'full', '完整视频', 2, STEPS[2])} /></div>
         <div className="mt-6 space-y-5">{REASONS_COMPREHENSION_QUESTIONS.map((question, questionIndex) => {
           const selected = comprehensionAnswers[question.id];
           return <section key={question.id} className="border-b border-gray-100 pb-5 last:border-0 last:pb-0">
             <h3 className="text-sm font-black leading-6 text-gray-800"><span className="mr-2 text-primary">{questionIndex + 1}.</span>{question.prompt}</h3>
-            <button type="button" aria-expanded={visibleQuestionHelp.has(question.id)} onClick={() => setVisibleQuestionHelp((current) => { const next = new Set(current); next.has(question.id) ? next.delete(question.id) : next.add(question.id); return next; })} className="mt-2 min-h-10 text-xs font-bold text-primary">
+            <button type="button" aria-expanded={visibleQuestionHelp.has(question.id)} onClick={() => setVisibleQuestionHelp((current) => { const next = new Set(current); if (next.has(question.id)) next.delete(question.id); else { next.add(question.id); processAnalytics.trackSupport(`question:${question.id}`, '题意帮助', { question_label: question.prompt }); } return next; })} className="mt-2 min-h-10 text-xs font-bold text-primary">
               {visibleQuestionHelp.has(question.id) ? '收起题意帮助' : '看不懂题目？查看题意帮助'}
             </button>
             {visibleQuestionHelp.has(question.id) && <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs leading-5 text-amber-800">{question.promptHelp}</p>}
@@ -280,7 +276,7 @@ const ListeningReasonsView: React.FC = () => {
             {comprehensionSubmitted && <p className={`mt-3 text-xs font-bold ${selected === question.answer ? 'text-emerald-600' : 'text-gray-500'}`}>{selected === question.answer ? `正确 · ${question.focus}` : `再听提示 · ${question.focus}`}</p>}
           </section>;
         })}</div>
-        <button type="button" disabled={!comprehensionSubmitted && Object.keys(comprehensionAnswers).length < REASONS_COMPREHENSION_QUESTIONS.length} onClick={() => comprehensionSubmitted ? go(3) : setComprehensionSubmitted(true)} className="mt-6 min-h-12 w-full rounded-lg bg-primary font-black text-white disabled:bg-gray-200">{comprehensionSubmitted ? '进入定向再听' : '提交并查看答案'}</button>
+        <button type="button" disabled={!comprehensionSubmitted && Object.keys(comprehensionAnswers).length < REASONS_COMPREHENSION_QUESTIONS.length} onClick={() => { if (comprehensionSubmitted) { go(3); return; } REASONS_COMPREHENSION_QUESTIONS.forEach((question) => processAnalytics.trackAnswer(`pourquoi-francais:verification:${question.id}`, '第一次核验', question.prompt, comprehensionAnswers[question.id] === question.answer)); setComprehensionSubmitted(true); }} className="mt-6 min-h-12 w-full rounded-lg bg-primary font-black text-white disabled:bg-gray-200">{comprehensionSubmitted ? '进入定向再听' : '提交并查看答案'}</button>
       </section>
     );
 
@@ -290,12 +286,12 @@ const ListeningReasonsView: React.FC = () => {
         <h2 className="mt-2 text-2xl font-black text-gray-800">{target.name}</h2>
         <p className="mt-2 text-sm text-gray-500">{target.prompt}</p>
         <div className="mt-5">{sectionTabs(targetId, setTargetId)}</div>
-        <div className="mt-5"><SegmentVideoPlayer ref={playerRef} src={REASONS_VIDEO} range={{ start: target.start, end: target.end, label: target.name }} maskSubtitles={supportLevel < 4} onPlaybackError={trackVideoError} /></div>
+        <div className="mt-5"><SegmentVideoPlayer ref={playerRef} src={REASONS_VIDEO} range={{ start: target.start, end: target.end, label: target.name }} maskSubtitles={supportLevel < 4} onPlaybackError={trackVideoError} onReplay={() => processAnalytics.trackReplay(`3:${targetId}`, targetId, target.name, 3, STEPS[3])} /></div>
         <div className="mt-5 grid gap-2 sm:grid-cols-5">{[
           ['1', '原速再听'], ['2', '显示关键词'], ['3', '缺词字幕'], ['4', '完整字幕'], ['5', '中文翻译'],
-        ].map(([level, label]) => <button key={level} type="button" onClick={() => { const value = Number(level); if (value === 1) playerRef.current?.replay(); else setSupportLevels((current) => ({ ...current, [targetId]: Math.max(current[targetId] ?? 0, value) })); }} className={`min-h-11 rounded-lg border px-2 text-xs font-black ${supportLevel >= Number(level) && Number(level) > 1 ? 'border-primary bg-indigo-50 text-primary' : 'border-gray-200 bg-white text-gray-600'}`}>{level}. {label}</button>)}</div>
+        ].map(([level, label]) => <button key={level} type="button" onClick={() => { const value = Number(level); if (value === 1) playerRef.current?.replay(); else { processAnalytics.trackSupport(`${targetId}:support-${value}`, label, { section_id: targetId, section_name: target.name, support_level: value }); setSupportLevels((current) => ({ ...current, [targetId]: Math.max(current[targetId] ?? 0, value) })); } }} className={`min-h-11 rounded-lg border px-2 text-xs font-black ${supportLevel >= Number(level) && Number(level) > 1 ? 'border-primary bg-indigo-50 text-primary' : 'border-gray-200 bg-white text-gray-600'}`}>{level}. {label}</button>)}</div>
         {supportLevel >= 2 && <div className="mt-4 rounded-lg bg-gray-50 p-4 text-sm leading-7 text-gray-700">{supportLevel === 2 && <><strong className="text-primary">关键词：</strong>{target.keywords.join(' · ')}</>}{supportLevel === 3 && target.gapTranscript}{supportLevel === 4 && target.transcript}{supportLevel >= 5 && <><p>{target.transcript}</p><p className="mt-2 text-gray-500">{target.translation}</p></>}</div>}
-        <VocabularyRescue speaker={target} onReplay={() => playerRef.current?.replay()} onOpen={() => {}} courseName="Pourquoi choisir le français ?" themes={['听力课', '学习动机']} />
+        <VocabularyRescue speaker={target} onReplay={() => playerRef.current?.replay()} onOpen={(entry) => processAnalytics.trackSupport(`${targetId}:vocabulary:${entry.id}`, '词汇救援', { section_id: targetId, vocabulary: entry.display })} courseName="Pourquoi choisir le français ?" themes={['听力课', '学习动机']} />
         <button type="button" onClick={finishTarget} className="mt-6 min-h-12 w-full rounded-lg bg-primary font-black text-white">{nextSection(targetId, new Set<ReasonSectionId>(completedTargets).add(targetId)) ? `听下一组：${nextSection(targetId, new Set<ReasonSectionId>(completedTargets).add(targetId))!.name}` : '完成定向再听'}</button>
       </section>
     );
@@ -307,14 +303,14 @@ const ListeningReasonsView: React.FC = () => {
         <h2 className="mt-2 text-2xl font-black text-gray-800">听写“{dictation.name}”中的关键词</h2>
         <p className="mt-2 text-sm text-gray-500">完整法语语境已经保留，只填写空缺的关键词；中文翻译默认隐藏。</p>
         <div className="mt-5">{sectionTabs(dictationId, setDictationId)}</div>
-        <div className="mt-5"><SegmentVideoPlayer src={REASONS_VIDEO} range={{ start: dictation.start, end: dictation.end, label: `${dictation.name} · 关键词听写` }} maskSubtitles onPlaybackError={trackVideoError} /></div>
+        <div className="mt-5"><SegmentVideoPlayer src={REASONS_VIDEO} range={{ start: dictation.start, end: dictation.end, label: `${dictation.name} · 关键词听写` }} maskSubtitles onPlaybackError={trackVideoError} onReplay={() => processAnalytics.trackReplay(`4:${dictationId}`, dictationId, `${dictation.name} · 关键词听写`, 4, STEPS[4])} /></div>
         <div className="mt-6 rounded-lg border border-gray-200 bg-white p-4 text-base leading-[3.2] text-gray-700">{dictation.dictationTemplate.map((part, index) => {
           if (typeof part === 'string') return <React.Fragment key={`${part}-${index}`}>{part}</React.Fragment>;
           const blankNumber = dictation.dictationTemplate.slice(0, index).filter((item) => typeof item !== 'string').length + 1;
           const isCorrect = dictationAnswersMatch(inputs[part.id] ?? '', part.answer);
           return <span key={part.id} className="inline-block"><input value={inputs[part.id] ?? ''} disabled={isReviewed} onChange={(event) => setInputs((current) => ({ ...current, [part.id]: event.target.value }))} placeholder={`第${blankNumber}空`} aria-label={`${dictation.name}第${blankNumber}空`} className={`mx-1 h-10 w-32 rounded-md border px-2 text-center text-sm font-bold ${isReviewed ? isCorrect ? 'border-emerald-400 bg-emerald-50 text-emerald-700' : 'border-red-300 bg-red-50 text-red-600' : 'border-gray-300'}`} />{isReviewed && !isCorrect && <span className="mr-2 text-xs font-bold text-emerald-600">{part.answer}</span>}</span>;
         })}</div>
-        {!isReviewed && <button type="button" aria-expanded={shownDictationTranslations.has(dictationId)} onClick={() => setShownDictationTranslations((current) => { const next = new Set(current); next.has(dictationId) ? next.delete(dictationId) : next.add(dictationId); return next; })} className="mt-3 min-h-11 text-sm font-bold text-primary">{shownDictationTranslations.has(dictationId) ? '收起中文翻译' : '需要帮助？显示中文翻译'}</button>}
+        {!isReviewed && <button type="button" aria-expanded={shownDictationTranslations.has(dictationId)} onClick={() => setShownDictationTranslations((current) => { const next = new Set(current); if (next.has(dictationId)) next.delete(dictationId); else { next.add(dictationId); processAnalytics.trackSupport(`${dictationId}:dictation-translation`, '关键词听写中文翻译', { section_id: dictationId }); } return next; })} className="mt-3 min-h-11 text-sm font-bold text-primary">{shownDictationTranslations.has(dictationId) ? '收起中文翻译' : '需要帮助？显示中文翻译'}</button>}
         {!isReviewed && shownDictationTranslations.has(dictationId) && <p className="rounded-lg bg-amber-50 p-3 text-sm leading-6 text-amber-900">{dictation.translation}</p>}
         {isReviewed && <div className="mt-4 rounded-lg bg-indigo-50 p-4 text-sm leading-7 text-gray-700"><p className="text-xs font-black text-primary">完整答案</p><p className="mt-1">{dictation.transcript}</p><p className="mt-3 border-t border-indigo-100 pt-3 text-gray-500">{dictation.translation}</p></div>}
         <button type="button" onClick={checkDictation} className="mt-6 min-h-12 w-full rounded-lg bg-primary font-black text-white">{!isReviewed ? `核对 ${dictation.name}` : nextSection(dictationId, new Set<ReasonSectionId>(reviewed).add(dictationId)) ? `听写下一组：${nextSection(dictationId, new Set<ReasonSectionId>(reviewed).add(dictationId))!.name}` : '查看学习反思'}</button>

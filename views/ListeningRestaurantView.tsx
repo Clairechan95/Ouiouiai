@@ -5,7 +5,7 @@ import SegmentAudioPlayer, { SegmentAudioPlayerHandle } from '../components/Segm
 import VocabularyRescue from '../components/VocabularyRescue';
 import { useAppContext } from '../App';
 import { useListeningProgress } from '../hooks/useListeningProgress';
-import { trackLearningEvent } from '../services/learningAnalyticsService';
+import { ListeningProcessProgress, useListeningProcessAnalytics } from '../hooks/useListeningProcessAnalytics';
 import { loadLocalListeningRecord } from '../services/listeningProgressService';
 import { dictationAnswersMatch, withoutFrenchAccents } from '../services/frenchAnswerService';
 import {
@@ -63,13 +63,12 @@ type RestaurantProgress = {
   shownTranslations: RestaurantClipId[];
   reflection: string[];
   personalExpression: string;
+  analytics?: ListeningProcessProgress;
 };
 
 const ListeningRestaurantView: React.FC = () => {
   const { user } = useAppContext();
   const playerRef = useRef<SegmentAudioPlayerHandle>(null);
-  const analyticsStartedRef = useRef(false);
-  const analyticsCompletedRef = useRef(false);
   const [initialRecord] = useState(() => loadLocalListeningRecord<RestaurantProgress>('reserver-une-table', user?.id));
   const initial = initialRecord?.progressState;
   const [step, setStep] = useState(initial?.step ?? 0);
@@ -91,26 +90,13 @@ const ListeningRestaurantView: React.FC = () => {
   const [reflection, setReflection] = useState<Set<string>>(new Set(initial?.reflection ?? []));
   const [personalExpression, setPersonalExpression] = useState(initial?.personalExpression ?? EXPRESSION_MODELS[0].text);
   const [completedAt, setCompletedAt] = useState<string | null>(initialRecord?.completedAt ?? null);
-
-  useEffect(() => {
-    if (!user?.id || analyticsStartedRef.current) return;
-    analyticsStartedRef.current = true;
-    trackLearningEvent('lesson_started', 'listening', {
-      ownerUserId: user.id,
-      targetId: 'reserver-une-table',
-      properties: { content_version: 1 },
-    });
-  }, [user?.id]);
-
-  useEffect(() => {
-    if (step !== 5 || !user?.id || analyticsCompletedRef.current) return;
-    analyticsCompletedRef.current = true;
-    trackLearningEvent('lesson_completed', 'listening', {
-      ownerUserId: user.id,
-      targetId: 'reserver-une-table',
-      properties: { content_version: 1 },
-    });
-  }, [step, user?.id]);
+  const processAnalytics = useListeningProcessAnalytics({
+    courseId: 'reserver-une-table',
+    courseTitle: 'Réserver une table au restaurant',
+    userId: user?.id,
+    completed: step === 5,
+    initial: initial?.analytics,
+  });
 
   useEffect(() => {
     if (step === 5) setCompletedAt((current) => current ?? new Date().toISOString());
@@ -124,11 +110,7 @@ const ListeningRestaurantView: React.FC = () => {
   };
 
   const trackAudioError = (reason: 'load' | 'play', clipId: RestaurantClipId | 'full') => {
-    trackLearningEvent('media_error', 'listening', {
-      ownerUserId: user?.id,
-      targetId: `reserver-une-table:${clipId}`,
-      properties: { media: 'audio', reason, step },
-    });
+    processAnalytics.trackMediaError(reason, 'audio', clipId, step);
   };
 
   const nextClip = (current: RestaurantClipId, done: Set<RestaurantClipId>) => {
@@ -146,10 +128,20 @@ const ListeningRestaurantView: React.FC = () => {
 
   const finishTarget = () => {
     if (!targetChecked) {
+      target.questions.forEach((question) => {
+        const selected = selectedTargetAnswers[question.id];
+        processAnalytics.trackAnswer(
+          `target:${targetId}:${question.id}`,
+          '定向再听',
+          `${target.chineseName}：${question.prompt}`,
+          selected === question.answer,
+          { clip_id: targetId, clip_label: target.chineseName, selected_answer: selected, expected_answer: question.answer },
+        );
+      });
       setCheckedTargets((current) => new Set(current).add(targetId));
       return;
     }
-    const done = new Set(completedTargets).add(targetId);
+    const done = new Set<RestaurantClipId>(completedTargets).add(targetId);
     setCompletedTargets(done);
     const next = nextClip(targetId, done);
     if (next) setTargetId(next.id);
@@ -158,10 +150,26 @@ const ListeningRestaurantView: React.FC = () => {
 
   const checkDictation = () => {
     if (!reviewed.has(dictationId)) {
+      fieldsFor(dictationId).forEach((field) => {
+        const value = inputs[field.id] ?? '';
+        processAnalytics.trackAnswer(
+          `dictation:${dictationId}:${field.id}`,
+          '关键词听写',
+          `${dictation.chineseName}：${field.label}`,
+          dictationAnswersMatch(value, field.answer),
+          {
+            clip_id: dictationId,
+            clip_label: dictation.chineseName,
+            entered_answer: value,
+            expected_answer: field.answer,
+            error_type: !value.trim() ? 'blank' : withoutFrenchAccents(value) === withoutFrenchAccents(field.answer) ? 'accent' : 'spelling',
+          },
+        );
+      });
       setReviewed((current) => new Set(current).add(dictationId));
       return;
     }
-    const done = new Set(reviewed).add(dictationId);
+    const done = new Set<RestaurantClipId>(reviewed).add(dictationId);
     const next = nextClip(dictationId, done);
     if (next) setDictationId(next.id);
     else go(5);
@@ -212,7 +220,8 @@ const ListeningRestaurantView: React.FC = () => {
     shownTranslations: Array.from(shownTranslations),
     reflection: Array.from(reflection),
     personalExpression,
-  }), [checkedTargets, completedTargets, comprehensionAnswers, comprehensionSubmitted, dictationId, gist, inputs, maxStep, personalExpression, predictions, reflection, reviewed, shownTranslations, step, supportLevels, targetAnswers, targetId, visibleQuestionHelp]);
+    analytics: processAnalytics.progress,
+  }), [checkedTargets, completedTargets, comprehensionAnswers, comprehensionSubmitted, dictationId, gist, inputs, maxStep, personalExpression, predictions, processAnalytics.progress, reflection, reviewed, shownTranslations, step, supportLevels, targetAnswers, targetId, visibleQuestionHelp]);
 
   const learningArchive = useMemo(() => step !== 5 ? null : ({
     courseTitle: 'Réserver une table au restaurant',
@@ -256,6 +265,7 @@ const ListeningRestaurantView: React.FC = () => {
       setReflection(new Set(restored.reflection ?? []));
       setPersonalExpression(restored.personalExpression ?? EXPRESSION_MODELS[0].text);
       setCompletedAt(record.completedAt);
+      processAnalytics.restore(restored.analytics);
     },
   });
 
@@ -301,30 +311,30 @@ const ListeningRestaurantView: React.FC = () => {
       <p className="text-sm font-bold text-primary">整体初听 · Écoute globale</p>
       <h2 className="mt-2 text-2xl font-black text-gray-800">先判断这通电话在完成什么任务</h2>
       <p className="mt-2 text-sm text-gray-500">完整原速听一遍，不急着记住姓名或每一个座位细节。</p>
-      <div className="mt-5"><SegmentAudioPlayer src={RESTAURANT_AUDIO} range={RESTAURANT_FULL_RANGE} artwork={RESTAURANT_COVER} artworkAlt="餐厅餐桌" onPlaybackError={(reason) => trackAudioError(reason, 'full')} /></div>
+      <div className="mt-5"><SegmentAudioPlayer src={RESTAURANT_AUDIO} range={RESTAURANT_FULL_RANGE} artwork={RESTAURANT_COVER} artworkAlt="餐厅餐桌" onReplay={() => processAnalytics.trackReplay('step1:full', 'full', '完整订位对话', 1, '整体初听')} onPlaybackError={(reason) => trackAudioError(reason, 'full')} /></div>
       <h3 className="mt-7 font-black text-gray-800">Quelle est la situation ?</h3>
-      <button type="button" aria-expanded={visibleQuestionHelp.has('gist')} onClick={() => toggleHelp('gist')} className="mt-2 min-h-9 text-xs font-bold text-primary">{visibleQuestionHelp.has('gist') ? '收起题意帮助' : '看不懂题目？'}</button>
+      <button type="button" aria-expanded={visibleQuestionHelp.has('gist')} onClick={() => { if (!visibleQuestionHelp.has('gist')) processAnalytics.trackSupport('question:gist', '题意帮助', { activity_label: '整体初听', question_label: 'Quelle est la situation ?' }); toggleHelp('gist'); }} className="mt-2 min-h-9 text-xs font-bold text-primary">{visibleQuestionHelp.has('gist') ? '收起题意帮助' : '看不懂题目？'}</button>
       {visibleQuestionHelp.has('gist') && <p className="rounded-lg bg-amber-50 p-3 text-xs text-amber-800">这通电话的主要交际任务是什么？</p>}
       <div className="mt-3 space-y-2">{RESTAURANT_GIST_OPTIONS.map((option, index) => <button key={option} type="button" onClick={() => setGist(index)} className={`min-h-12 w-full rounded-lg border px-4 text-left text-sm font-bold ${gist === index ? 'border-primary bg-indigo-50 text-primary' : 'border-gray-200 bg-white text-gray-600'}`}>{option}</button>)}</div>
-      <button type="button" disabled={gist === null} onClick={() => go(2)} className="mt-6 min-h-12 w-full rounded-lg bg-primary font-black text-white disabled:bg-gray-200">提交并核验</button>
+      <button type="button" disabled={gist === null} onClick={() => { processAnalytics.trackAnswer('gist', '整体初听', 'Quelle est la situation ?', gist === 0, { selected_answer: gist, expected_answer: 0 }); go(2); }} className="mt-6 min-h-12 w-full rounded-lg bg-primary font-black text-white disabled:bg-gray-200">提交并核验</button>
     </section>;
 
     if (step === 2) return <section>
       <p className="text-sm font-bold text-primary">第一次核验 · Vérification</p>
       <h2 className="mt-2 text-2xl font-black text-gray-800">抓住时间、人数和座位要求</h2>
       <p className={`mt-4 rounded-lg p-3 text-sm font-bold ${gist === 0 ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-800'}`}>{gist === 0 ? '主旨判断正确：顾客正在电话预订餐桌。' : '参考答案：这是一通餐厅订位电话。'}</p>
-      <div className="mt-5"><SegmentAudioPlayer src={RESTAURANT_AUDIO} range={RESTAURANT_FULL_RANGE} artwork={RESTAURANT_COVER} onPlaybackError={(reason) => trackAudioError(reason, 'full')} /></div>
+      <div className="mt-5"><SegmentAudioPlayer src={RESTAURANT_AUDIO} range={RESTAURANT_FULL_RANGE} artwork={RESTAURANT_COVER} onReplay={() => processAnalytics.trackReplay('step2:full', 'full', '完整订位对话', 2, '第一次核验')} onPlaybackError={(reason) => trackAudioError(reason, 'full')} /></div>
       <div className="mt-7 space-y-6">{RESTAURANT_COMPREHENSION_QUESTIONS.map((question, index) => {
         const selected = comprehensionAnswers[question.id];
         return <section key={question.id} className="border-b border-gray-100 pb-6 last:border-0">
           <h3 className="text-sm font-black text-gray-800"><span className="mr-2 text-primary">{index + 1}.</span>{question.prompt}</h3>
-          <button type="button" aria-expanded={visibleQuestionHelp.has(question.id)} onClick={() => toggleHelp(question.id)} className="mt-2 min-h-9 text-xs font-bold text-primary">{visibleQuestionHelp.has(question.id) ? '收起题意帮助' : '看不懂题目？查看题意帮助'}</button>
+          <button type="button" aria-expanded={visibleQuestionHelp.has(question.id)} onClick={() => { if (!visibleQuestionHelp.has(question.id)) processAnalytics.trackSupport(`question:${question.id}`, '题意帮助', { activity_label: '第一次核验', question_label: question.prompt }); toggleHelp(question.id); }} className="mt-2 min-h-9 text-xs font-bold text-primary">{visibleQuestionHelp.has(question.id) ? '收起题意帮助' : '看不懂题目？查看题意帮助'}</button>
           {visibleQuestionHelp.has(question.id) && <p className="rounded-lg bg-amber-50 p-3 text-xs text-amber-800">{question.promptHelp}</p>}
           {renderOptions(question, selected, comprehensionSubmitted, (value) => setComprehensionAnswers((current) => ({ ...current, [question.id]: value })))}
           {comprehensionSubmitted && <p className={`mt-3 text-xs font-bold ${selected === question.answer ? 'text-emerald-600' : 'text-gray-500'}`}>{selected === question.answer ? '正确' : '再听提示'} · {question.focus}</p>}
         </section>;
       })}</div>
-      <button type="button" disabled={!comprehensionSubmitted && !RESTAURANT_COMPREHENSION_QUESTIONS.every((question) => Boolean(comprehensionAnswers[question.id]))} onClick={() => comprehensionSubmitted ? go(3) : setComprehensionSubmitted(true)} className="mt-6 min-h-12 w-full rounded-lg bg-primary font-black text-white disabled:bg-gray-200">{comprehensionSubmitted ? '进入定向再听' : '提交并查看答案'}</button>
+      <button type="button" disabled={!comprehensionSubmitted && !RESTAURANT_COMPREHENSION_QUESTIONS.every((question) => Boolean(comprehensionAnswers[question.id]))} onClick={() => { if (comprehensionSubmitted) { go(3); return; } RESTAURANT_COMPREHENSION_QUESTIONS.forEach((question) => processAnalytics.trackAnswer(`verify:${question.id}`, '第一次核验', question.prompt, comprehensionAnswers[question.id] === question.answer, { selected_answer: comprehensionAnswers[question.id], expected_answer: question.answer })); setComprehensionSubmitted(true); }} className="mt-6 min-h-12 w-full rounded-lg bg-primary font-black text-white disabled:bg-gray-200">{comprehensionSubmitted ? '进入定向再听' : '提交并查看答案'}</button>
     </section>;
 
     if (step === 3) return <section>
@@ -332,23 +342,23 @@ const ListeningRestaurantView: React.FC = () => {
       <h2 className="mt-2 text-2xl font-black text-gray-800">{target.name}</h2>
       <p className="mt-2 text-sm text-gray-500">{target.prompt}</p>
       <div className="mt-5">{clipTabs(targetId, setTargetId)}</div>
-      <div className="mt-5"><SegmentAudioPlayer ref={playerRef} src={RESTAURANT_AUDIO} range={target.range} artwork={target.artwork} onPlaybackError={(reason) => trackAudioError(reason, target.id)} /></div>
-      <div className="mt-5 grid gap-2 sm:grid-cols-5">{[['1', '原速再听'], ['2', '显示关键词'], ['3', '缺词字幕'], ['4', '完整字幕'], ['5', '中文翻译']].map(([level, label]) => <button key={level} type="button" onClick={() => { const value = Number(level); if (value === 1) playerRef.current?.replay(); else setSupportLevels((current) => ({ ...current, [targetId]: Math.max(current[targetId] ?? 0, value) })); }} className={`min-h-11 rounded-lg border px-2 text-xs font-black ${supportLevel >= Number(level) && Number(level) > 1 ? 'border-primary bg-indigo-50 text-primary' : 'border-gray-200 bg-white text-gray-600'}`}>{level}. {label}</button>)}</div>
+      <div className="mt-5"><SegmentAudioPlayer ref={playerRef} src={RESTAURANT_AUDIO} range={target.range} artwork={target.artwork} onReplay={() => processAnalytics.trackReplay(`step3:${target.id}`, target.id, target.chineseName, 3, '定向再听')} onPlaybackError={(reason) => trackAudioError(reason, target.id)} /></div>
+      <div className="mt-5 grid gap-2 sm:grid-cols-5">{[['1', '原速再听'], ['2', '显示关键词'], ['3', '缺词字幕'], ['4', '完整字幕'], ['5', '中文翻译']].map(([level, label]) => <button key={level} type="button" onClick={() => { const value = Number(level); if (value === 1) playerRef.current?.replay(); else { processAnalytics.trackSupport(`target:${targetId}:level:${value}`, label, { clip_id: targetId, clip_label: target.chineseName, support_level: value }); setSupportLevels((current) => ({ ...current, [targetId]: Math.max(current[targetId] ?? 0, value) })); } }} className={`min-h-11 rounded-lg border px-2 text-xs font-black ${supportLevel >= Number(level) && Number(level) > 1 ? 'border-primary bg-indigo-50 text-primary' : 'border-gray-200 bg-white text-gray-600'}`}>{level}. {label}</button>)}</div>
       {supportLevel >= 2 && <div className="mt-4 rounded-lg bg-gray-50 p-4 text-sm leading-7 text-gray-700">{supportLevel === 2 && <><strong className="text-primary">关键词：</strong>{target.keywords.join(' · ')}</>}{supportLevel === 3 && target.gapTranscript}{supportLevel === 4 && target.transcript}{supportLevel >= 5 && <><p>{target.transcript}</p><p className="mt-2 text-gray-500">{target.translation}</p></>}</div>}
       <div className="mt-6 space-y-5 border-t border-gray-100 pt-5">{target.questions.map((question, index) => {
         const selected = selectedTargetAnswers[question.id];
         const helpKey = `target:${question.id}`;
         return <section key={question.id} className="rounded-lg bg-gray-50 p-4">
           <h3 className="text-sm font-black text-gray-800"><span className="mr-2 text-primary">{index + 1}.</span>{question.prompt}</h3>
-          <button type="button" aria-expanded={visibleQuestionHelp.has(helpKey)} onClick={() => toggleHelp(helpKey)} className="mt-2 min-h-9 text-xs font-bold text-primary">{visibleQuestionHelp.has(helpKey) ? '收起题意帮助' : '看不懂题目？'}</button>
+          <button type="button" aria-expanded={visibleQuestionHelp.has(helpKey)} onClick={() => { if (!visibleQuestionHelp.has(helpKey)) processAnalytics.trackSupport(helpKey, '题意帮助', { activity_label: '定向再听', clip_id: targetId, clip_label: target.chineseName, question_label: question.prompt }); toggleHelp(helpKey); }} className="mt-2 min-h-9 text-xs font-bold text-primary">{visibleQuestionHelp.has(helpKey) ? '收起题意帮助' : '看不懂题目？'}</button>
           {visibleQuestionHelp.has(helpKey) && <p className="rounded-lg bg-amber-50 p-3 text-xs text-amber-800">{question.promptHelp}</p>}
           {renderOptions(question, selected, targetChecked, (value) => setTargetAnswers((current) => ({ ...current, [targetId]: { ...(current[targetId] ?? {}), [question.id]: value } })))}
           {targetChecked && <p className={`mt-3 text-xs font-bold ${selected === question.answer ? 'text-emerald-600' : 'text-gray-500'}`}>{selected === question.answer ? '听辨正确' : '请再听一次'} · {question.focus}</p>}
         </section>;
       })}</div>
-      <VocabularyRescue speaker={target} onReplay={() => playerRef.current?.replay()} onOpen={() => {}} courseName="Réserver une table au restaurant" themes={['听力课', '餐厅订位']} />
+      <VocabularyRescue speaker={target} onReplay={() => playerRef.current?.replay()} onOpen={(entry) => processAnalytics.trackSupport(`target:${target.id}:vocabulary:${entry.id}`, '词汇救援', { clip_id: target.id, clip_label: target.chineseName, vocabulary: entry.lookupTerm })} courseName="Réserver une table au restaurant" themes={['听力课', '餐厅订位']} />
       {targetChecked && <button type="button" onClick={() => { setCheckedTargets((current) => { const next = new Set(current); next.delete(targetId); return next; }); setTargetAnswers((current) => ({ ...current, [targetId]: {} })); }} className="mt-4 inline-flex min-h-10 items-center gap-2 text-sm font-bold text-gray-500"><RotateCcw className="h-4 w-4" />重做本段</button>}
-      <button type="button" disabled={!targetComplete} onClick={finishTarget} className="mt-4 min-h-12 w-full rounded-lg bg-primary font-black text-white disabled:bg-gray-200">{!targetChecked ? '核对本段' : nextClip(targetId, new Set(completedTargets).add(targetId)) ? `听下一段：${nextClip(targetId, new Set(completedTargets).add(targetId))!.chineseName}` : '完成定向再听'}</button>
+      <button type="button" disabled={!targetComplete} onClick={finishTarget} className="mt-4 min-h-12 w-full rounded-lg bg-primary font-black text-white disabled:bg-gray-200">{!targetChecked ? '核对本段' : nextClip(targetId, new Set<RestaurantClipId>(completedTargets).add(targetId)) ? `听下一段：${nextClip(targetId, new Set<RestaurantClipId>(completedTargets).add(targetId))!.chineseName}` : '完成定向再听'}</button>
     </section>;
 
     if (step === 4) {
@@ -358,17 +368,17 @@ const ListeningRestaurantView: React.FC = () => {
         <h2 className="mt-2 text-2xl font-black text-gray-800">听写“{dictation.chineseName}”中的关键词</h2>
         <p className="mt-2 text-sm text-gray-500">保留完整法语语境，只填写关键表达；中文翻译按需查看。</p>
         <div className="mt-5">{clipTabs(dictationId, setDictationId)}</div>
-        <div className="mt-5"><SegmentAudioPlayer src={RESTAURANT_AUDIO} range={dictation.range} artwork={dictation.artwork} onPlaybackError={(reason) => trackAudioError(reason, dictation.id)} /></div>
+        <div className="mt-5"><SegmentAudioPlayer src={RESTAURANT_AUDIO} range={dictation.range} artwork={dictation.artwork} onReplay={() => processAnalytics.trackReplay(`step4:${dictation.id}`, dictation.id, dictation.chineseName, 4, '关键词听写')} onPlaybackError={(reason) => trackAudioError(reason, dictation.id)} /></div>
         <div className="mt-6 rounded-lg border border-gray-200 bg-white p-4 text-base leading-[3.2] text-gray-700">{dictation.dictationTemplate.map((part, index) => {
           if (typeof part === 'string') return <React.Fragment key={`${part}-${index}`}>{part}</React.Fragment>;
           const blankNumber = dictation.dictationTemplate.slice(0, index).filter((item) => typeof item !== 'string').length + 1;
           const isCorrect = dictationAnswersMatch(inputs[part.id] ?? '', part.answer);
           return <span key={part.id} className="inline-block"><input value={inputs[part.id] ?? ''} disabled={isReviewed} onChange={(event) => setInputs((current) => ({ ...current, [part.id]: event.target.value }))} placeholder={`第${blankNumber}空`} aria-label={`${dictation.name}第${blankNumber}空`} className={`mx-1 h-10 w-32 rounded-md border px-2 text-center text-sm font-bold ${isReviewed ? isCorrect ? 'border-emerald-400 bg-emerald-50 text-emerald-700' : 'border-red-300 bg-red-50 text-red-600' : 'border-gray-300'}`} />{isReviewed && !isCorrect && <span className="mr-2 text-xs font-bold text-emerald-600">{part.answer}</span>}</span>;
         })}</div>
-        {!isReviewed && <button type="button" aria-expanded={shownTranslations.has(dictationId)} onClick={() => setShownTranslations((current) => { const next = new Set(current); next.has(dictationId) ? next.delete(dictationId) : next.add(dictationId); return next; })} className="mt-3 min-h-11 text-sm font-bold text-primary">{shownTranslations.has(dictationId) ? '收起中文翻译' : '需要帮助？显示中文翻译'}</button>}
+        {!isReviewed && <button type="button" aria-expanded={shownTranslations.has(dictationId)} onClick={() => { if (!shownTranslations.has(dictationId)) processAnalytics.trackSupport(`dictation:${dictationId}:translation`, '关键词听写中文翻译', { clip_id: dictationId, clip_label: dictation.chineseName }); setShownTranslations((current) => { const next = new Set(current); next.has(dictationId) ? next.delete(dictationId) : next.add(dictationId); return next; }); }} className="mt-3 min-h-11 text-sm font-bold text-primary">{shownTranslations.has(dictationId) ? '收起中文翻译' : '需要帮助？显示中文翻译'}</button>}
         {!isReviewed && shownTranslations.has(dictationId) && <p className="rounded-lg bg-amber-50 p-3 text-sm leading-6 text-amber-900">{dictation.translation}</p>}
         {isReviewed && <div className="mt-4 rounded-lg bg-indigo-50 p-4 text-sm leading-7 text-gray-700"><p className="text-xs font-black text-primary">完整答案</p><p className="mt-1">{dictation.transcript}</p><p className="mt-3 border-t border-indigo-100 pt-3 text-gray-500">{dictation.translation}</p></div>}
-        <button type="button" onClick={checkDictation} className="mt-6 min-h-12 w-full rounded-lg bg-primary font-black text-white">{!isReviewed ? `核对 ${dictation.chineseName}` : nextClip(dictationId, new Set(reviewed).add(dictationId)) ? `听写下一段：${nextClip(dictationId, new Set(reviewed).add(dictationId))!.chineseName}` : '查看学习反思'}</button>
+        <button type="button" onClick={checkDictation} className="mt-6 min-h-12 w-full rounded-lg bg-primary font-black text-white">{!isReviewed ? `核对 ${dictation.chineseName}` : nextClip(dictationId, new Set<RestaurantClipId>(reviewed).add(dictationId)) ? `听写下一段：${nextClip(dictationId, new Set<RestaurantClipId>(reviewed).add(dictationId))!.chineseName}` : '查看学习反思'}</button>
       </section>;
     }
 
