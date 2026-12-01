@@ -40,6 +40,12 @@ import {
   TeacherMembership,
   TeacherSession,
 } from '../services/teacherAnalyticsService';
+import {
+  buildListeningResearchExportRows,
+  buildLookupExportRows,
+  buildPracticeExportRows,
+  buildSessionExportRows,
+} from '../services/teacherExportService';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const MODULE_LABELS: Record<string, string> = {
@@ -63,6 +69,7 @@ const EVENT_LABELS: Record<string, string> = {
   practice_submitted: '提交练习',
   practice_completed: '完成练习',
   lesson_started: '开始听力课程',
+  step_entered: '进入听力步骤',
   lesson_completed: '完成听力课程',
   answer_submitted: '提交听力作答',
   media_replayed: '主动重听',
@@ -93,6 +100,9 @@ const eventDetail = (event: TeacherEvent) => {
   }
   if (event.event_type === 'lesson_started' || event.event_type === 'lesson_completed') {
     return text('course_title') || event.target_id || '';
+  }
+  if (event.event_type === 'step_entered') {
+    return [text('course_title'), text('step_label')].filter(Boolean).join(' · ');
   }
   return event.target_id || '';
 };
@@ -236,6 +246,9 @@ const TeacherDashboardView: React.FC = () => {
   const returningLearners = learnerRows.filter((row) => row.activeDays.size >= 2).length;
   const experienceErrors = data?.events.filter((event) => ['lookup_failed', 'media_error', 'request_timeout'].includes(event.event_type)).length ?? 0;
   const listeningArchiveCount = data?.listeningRecords.filter((record) => record.learning_archive).length ?? 0;
+  const lookupEventCount = data?.events.filter((event) => event.event_type === 'lookup_requested').length ?? 0;
+  const practiceEventCount = data?.events.filter((event) => ['review', 'conjugation', 'dictation'].includes(event.module)).length ?? 0;
+  const listeningEventCount = data?.events.filter((event) => event.module === 'listening').length ?? 0;
 
   const moduleCounts = useMemo(() => {
     const counts = new Map<string, number>();
@@ -345,12 +358,38 @@ const TeacherDashboardView: React.FC = () => {
     downloadCsv(`法语听记_${data?.classInfo.name || '班级'}_${rangeDays}天汇总.csv`, rows);
   };
 
+  const includedUserIds = (): Set<string> => new Set<string>(
+    filteredLearners
+      .filter((row) => !selectedUserId || row.membership.user_id === selectedUserId)
+      .map((row) => String(row.membership.user_id)),
+  );
+
+  const exportSessions = () => {
+    if (!data) return;
+    downloadCsv(`法语听记_${data.classInfo.name}_${rangeDays}天学习会话.csv`, buildSessionExportRows(data, includedUserIds()));
+  };
+
+  const exportLookups = () => {
+    if (!data) return;
+    downloadCsv(`法语听记_${data.classInfo.name}_${rangeDays}天查词记录.csv`, buildLookupExportRows(data, includedUserIds()));
+  };
+
+  const exportPractices = () => {
+    if (!data) return;
+    downloadCsv(`法语听记_${data.classInfo.name}_${rangeDays}天练习记录.csv`, buildPracticeExportRows(data, includedUserIds()));
+  };
+
+  const exportListeningResearch = () => {
+    if (!data) return;
+    downloadCsv(`法语听记_${data.classInfo.name}_${rangeDays}天听力实战过程.csv`, buildListeningResearchExportRows(data, includedUserIds()));
+  };
+
   const exportEvents = () => {
     if (!data) return;
     const membershipMap = new Map<string, TeacherMembership>(data.memberships.map((item) => [item.user_id, item]));
     const profileMap = new Map<string, LearnerProfile>(data.profiles.map((item) => [item.user_id, item]));
     const includedUsers = new Set(filteredLearners.filter(row => !selectedUserId || row.membership.user_id === selectedUserId).map(row => row.membership.user_id));
-    const rows: unknown[][] = [['班级', '姓名', '学号', '研究编号', '发生时间（北京时间）', '模块', '事件', '详情', '对象', '学习轮次ID', '会话ID', '事件ID', 'UTC时间', '统计天数']];
+    const rows: unknown[][] = [['班级', '姓名', '学号', '研究编号', '发生时间（北京时间）', '模块', '事件', '详情', '对象', '学习轮次ID', '会话ID', '事件ID', 'UTC时间', '统计天数', '原始属性JSON']];
     data.events.filter(event => includedUsers.has(event.user_id)).forEach((event) => {
       const membership = membershipMap.get(event.user_id);
       const profile = profileMap.get(event.user_id);
@@ -366,7 +405,7 @@ const TeacherDashboardView: React.FC = () => {
         event.target_id,
         event.attempt_id,
         event.session_id,
-        event.id, event.occurred_at, rangeDays,
+        event.id, event.occurred_at, rangeDays, JSON.stringify(event.properties ?? {}),
       ]);
     });
     downloadCsv(`法语听记_${data.classInfo.name}_${rangeDays}天事件明细.csv`, rows);
@@ -409,16 +448,11 @@ const TeacherDashboardView: React.FC = () => {
 
   return (
     <div className="py-7 md:py-10">
-      <header className="flex flex-col gap-5 border-b border-gray-100 pb-6 lg:flex-row lg:items-end lg:justify-between">
+      <header className="border-b border-gray-100 pb-6">
         <div>
           <div className="flex items-center gap-2 text-primary"><GraduationCap className="h-5 w-5" /><span className="text-sm font-black">法语听记教师端</span></div>
           <h1 className="mt-2 text-3xl font-black text-gray-800">班级学习概况</h1>
           <p className="mt-2 text-sm text-gray-500">数据按北京时间统计，未登录使用不会归入具体学生。</p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <button type="button" onClick={exportSummary} disabled={!data} className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-gray-200 bg-white px-4 text-sm font-black text-gray-600 disabled:opacity-40"><Download className="h-4 w-4" />导出汇总</button>
-          <button type="button" onClick={exportEvents} disabled={!data} className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-gray-800 px-4 text-sm font-black text-white disabled:opacity-40"><Download className="h-4 w-4" />导出明细</button>
-          <button type="button" onClick={exportListeningArchives} disabled={!data || listeningArchiveCount === 0} className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-primary px-4 text-sm font-black text-white disabled:opacity-40"><Download className="h-4 w-4" />导出听力档案</button>
         </div>
       </header>
 
@@ -427,6 +461,25 @@ const TeacherDashboardView: React.FC = () => {
         <button type="button" onClick={() => openManagement('create-class')} className="inline-flex h-11 items-center gap-2 rounded-lg bg-primary px-4 text-sm font-black text-white"><Plus className="h-4 w-4" />新建班级</button>
         <div className="text-xs font-black text-gray-500">统计范围<div className="mt-1 flex h-11 rounded-lg border border-gray-200 bg-white p-1">{[7, 14, 28].map((days) => <button key={days} type="button" onClick={() => setRangeDays(days)} className={`min-w-14 rounded-md px-2 text-sm ${rangeDays === days ? 'bg-primary text-white' : 'text-gray-500'}`}>{days}天</button>)}</div></div>
         <button type="button" onClick={() => selectedClass && loadData(selectedClass)} disabled={loading || !selectedClass} title="刷新数据" className="flex h-11 w-11 items-center justify-center rounded-lg border border-gray-200 bg-white text-gray-500"><RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} /></button>
+      </section>
+
+      <section className="mt-5 border-b border-gray-100 pb-5" aria-labelledby="teacher-export-heading">
+        <div className="flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
+          <div>
+            <h2 id="teacher-export-heading" className="text-sm font-black text-gray-800">研究数据导出</h2>
+            <p className="mt-1 text-xs text-gray-400">当前班级与统计范围；选择学习者后仅导出该生数据。</p>
+          </div>
+          <span className="text-xs text-gray-400">CSV · UTF-8 · 北京时间</span>
+        </div>
+        <div className="mt-3 flex flex-wrap gap-2">
+          <button type="button" onClick={exportSummary} disabled={!data} className="inline-flex min-h-10 items-center gap-2 rounded-md border border-gray-200 bg-white px-3 text-sm font-black text-gray-600 disabled:opacity-40"><Download className="h-4 w-4" />班级概况</button>
+          <button type="button" onClick={exportSessions} disabled={!data || data.sessions.length === 0} className="inline-flex min-h-10 items-center gap-2 rounded-md border border-gray-200 bg-white px-3 text-sm font-black text-gray-600 disabled:opacity-40"><Download className="h-4 w-4" />学习会话</button>
+          <button type="button" onClick={exportLookups} disabled={!data || lookupEventCount === 0} className="inline-flex min-h-10 items-center gap-2 rounded-md border border-gray-200 bg-white px-3 text-sm font-black text-gray-600 disabled:opacity-40"><Download className="h-4 w-4" />查词记录</button>
+          <button type="button" onClick={exportPractices} disabled={!data || practiceEventCount === 0} className="inline-flex min-h-10 items-center gap-2 rounded-md border border-gray-200 bg-white px-3 text-sm font-black text-gray-600 disabled:opacity-40"><Download className="h-4 w-4" />练习记录</button>
+          <button type="button" onClick={exportListeningResearch} disabled={!data || listeningEventCount === 0} className="inline-flex min-h-10 items-center gap-2 rounded-md bg-primary px-3 text-sm font-black text-white disabled:opacity-40"><Download className="h-4 w-4" />听力实战过程</button>
+          <button type="button" onClick={exportListeningArchives} disabled={!data || listeningArchiveCount === 0} className="inline-flex min-h-10 items-center gap-2 rounded-md border border-primary bg-white px-3 text-sm font-black text-primary disabled:opacity-40"><Download className="h-4 w-4" />听力学习档案</button>
+          <button type="button" onClick={exportEvents} disabled={!data} className="inline-flex min-h-10 items-center gap-2 rounded-md bg-gray-800 px-3 text-sm font-black text-white disabled:opacity-40"><Download className="h-4 w-4" />原始事件</button>
+        </div>
       </section>
 
       {error && <div className="mt-5 flex items-center gap-2 rounded-lg bg-red-50 p-4 text-sm font-bold text-red-600"><AlertTriangle className="h-5 w-5" />{error}</div>}

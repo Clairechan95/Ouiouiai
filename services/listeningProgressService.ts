@@ -10,6 +10,7 @@ export interface ListeningScore {
 }
 
 export interface ListeningLearningAttempt {
+  attemptId?: string;
   courseTitle: string;
   completedAt: string;
   scores: ListeningScore[];
@@ -101,6 +102,7 @@ export const saveLocalListeningRecord = (
 };
 
 const archiveSnapshot = (archive: ListeningLearningArchive): ListeningLearningAttempt => ({
+  attemptId: archive.attemptId,
   courseTitle: archive.courseTitle,
   completedAt: archive.completedAt,
   scores: archive.scores,

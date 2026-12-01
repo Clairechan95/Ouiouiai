@@ -20,7 +20,7 @@ test('teacher database: real PostgreSQL migrations, ownership and retry isolatio
       grant execute on function auth.uid() to anon, authenticated;
       alter default privileges in schema public grant all on tables to anon, authenticated;
     `);
-    for (const file of ['0002_teacher_analytics_phase1.sql', '0003_learning_event_ingest.sql', '0004_analytics_access_guards.sql', '0004_analytics_access_guards.sql', '0005_listening_learning_records.sql', '0006_teacher_class_management.sql']) {
+    for (const file of ['0002_teacher_analytics_phase1.sql', '0003_learning_event_ingest.sql', '0004_analytics_access_guards.sql', '0005_listening_learning_records.sql', '0006_teacher_class_management.sql', '0007_listening_process_events.sql', '0008_listening_step_events.sql']) {
       await db.exec(await readFile(new URL(`../../migrations/${file}`, import.meta.url), 'utf8'));
     }
     const [teacher, otherTeacher, student, otherStudent] = Array.from({ length: 4 }, randomUUID);

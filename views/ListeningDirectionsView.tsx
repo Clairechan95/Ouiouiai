@@ -96,6 +96,8 @@ const ListeningDirectionsView: React.FC = () => {
     courseId: 'demander-son-chemin',
     courseTitle: 'Demander son chemin',
     userId: user?.id,
+    step,
+    stepLabel: STEPS[step],
     completed: step === 5,
     initial: initial?.analytics,
   });
@@ -144,7 +146,7 @@ const ListeningDirectionsView: React.FC = () => {
       '定向再听',
       `${target.name}：路线顺序`,
       routeCorrect,
-      { clip_id: targetId },
+      { clip_id: targetId, selected_answer: routeSelections[targetId] ?? [], expected_answer: target.routeAnswer },
     );
     const done = new Set<DirectionClipId>(completedTargets).add(targetId);
     setCompletedTargets(done);
@@ -159,7 +161,7 @@ const ListeningDirectionsView: React.FC = () => {
         const value = inputs[field.id] ?? '';
         const correct = dictationAnswersMatch(value, field.answer);
         const errorType = correct ? 'none' : !value.trim() ? 'blank' : withoutFrenchAccents(value) === withoutFrenchAccents(field.answer) ? 'accent' : 'spelling';
-        processAnalytics.trackAnswer(`demander-son-chemin:dictation:${field.id}`, '关键词听写', `${dictation.name}：${field.label}`, correct, { clip_id: dictationId, error_type: errorType });
+        processAnalytics.trackAnswer(`demander-son-chemin:dictation:${field.id}`, '关键词听写', `${dictation.name}：${field.label}`, correct, { clip_id: dictationId, entered_answer: value, expected_answer: field.answer, error_type: errorType });
       });
       setReviewed((current) => new Set<DirectionClipId>(current).add(dictationId));
       return;
@@ -220,6 +222,7 @@ const ListeningDirectionsView: React.FC = () => {
   }), [completedTargets, comprehensionAnswers, comprehensionSubmitted, dictationId, gist, inputs, maxStep, personalExpression, predictions, processAnalytics.progress, reflection, reviewed, routeSelections, shownTranslations, step, supportLevels, targetId, verificationClipId, visibleQuestionHelp]);
 
   const learningArchive = useMemo(() => step !== 5 ? null : ({
+    attemptId: processAnalytics.progress.attemptId,
     courseTitle: 'Demander son chemin',
     completedAt: completedAt ?? new Date().toISOString(),
     scores: [
@@ -230,7 +233,7 @@ const ListeningDirectionsView: React.FC = () => {
     errors: summary.errors,
     strategies: Array.from(reflection),
     personalExpression,
-  }), [completedAt, personalExpression, reflection, step, summary]);
+  }), [completedAt, personalExpression, processAnalytics.progress.attemptId, reflection, step, summary]);
 
   useListeningProgress<DirectionsProgress>({
     courseId: 'demander-son-chemin',
@@ -311,7 +314,7 @@ const ListeningDirectionsView: React.FC = () => {
         </div>
         <h3 className="mt-7 font-black text-gray-800">两段视频的共同任务是什么？</h3>
         <div className="mt-3 space-y-2">{DIRECTIONS_GIST_OPTIONS.map((option, index) => <button key={option} type="button" onClick={() => setGist(index)} className={`min-h-12 w-full rounded-lg border px-4 text-left text-sm font-bold ${gist === index ? 'border-primary bg-indigo-50 text-primary' : 'border-gray-200 bg-white text-gray-600'}`}>{option}</button>)}</div>
-        <button type="button" disabled={gist === null} onClick={() => { processAnalytics.trackAnswer('demander-son-chemin:gist', '初听理解', '两段视频的共同任务', gist === 0, { selected_answer: gist }); go(2); }} className="mt-6 min-h-12 w-full rounded-lg bg-primary font-black text-white disabled:bg-gray-200">提交并核验</button>
+        <button type="button" disabled={gist === null} onClick={() => { processAnalytics.trackAnswer('demander-son-chemin:gist', '初听理解', '两段视频的共同任务', gist === 0, { selected_answer: gist, expected_answer: 0 }); go(2); }} className="mt-6 min-h-12 w-full rounded-lg bg-primary font-black text-white disabled:bg-gray-200">提交并核验</button>
       </section>
     );
 
@@ -339,7 +342,7 @@ const ListeningDirectionsView: React.FC = () => {
             {comprehensionSubmitted && <p className={`mt-3 text-xs font-bold ${selected === question.answer ? 'text-emerald-600' : 'text-gray-500'}`}>{selected === question.answer ? `正确 · ${question.focus}` : `再听提示 · ${question.focus}`}</p>}
           </section>;
         })}</div>
-        <button type="button" disabled={!comprehensionSubmitted && Object.keys(comprehensionAnswers).length < DIRECTIONS_COMPREHENSION_QUESTIONS.length} onClick={() => { if (comprehensionSubmitted) { go(3); return; } DIRECTIONS_COMPREHENSION_QUESTIONS.forEach((question) => processAnalytics.trackAnswer(`demander-son-chemin:verification:${question.id}`, '第一次核验', question.prompt, comprehensionAnswers[question.id] === question.answer, { clip_id: question.clipId })); setComprehensionSubmitted(true); }} className="mt-6 min-h-12 w-full rounded-lg bg-primary font-black text-white disabled:bg-gray-200">{comprehensionSubmitted ? '进入定向再听' : '提交并查看答案'}</button>
+        <button type="button" disabled={!comprehensionSubmitted && Object.keys(comprehensionAnswers).length < DIRECTIONS_COMPREHENSION_QUESTIONS.length} onClick={() => { if (comprehensionSubmitted) { go(3); return; } DIRECTIONS_COMPREHENSION_QUESTIONS.forEach((question) => processAnalytics.trackAnswer(`demander-son-chemin:verification:${question.id}`, '第一次核验', question.prompt, comprehensionAnswers[question.id] === question.answer, { clip_id: question.clipId, selected_answer: comprehensionAnswers[question.id], expected_answer: question.answer })); setComprehensionSubmitted(true); }} className="mt-6 min-h-12 w-full rounded-lg bg-primary font-black text-white disabled:bg-gray-200">{comprehensionSubmitted ? '进入定向再听' : '提交并查看答案'}</button>
       </section>
     );
 

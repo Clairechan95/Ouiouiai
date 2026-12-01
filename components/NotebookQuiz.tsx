@@ -139,6 +139,8 @@ const NotebookQuiz: React.FC<NotebookQuizProps> = ({ items, onExit }) => {
         direction: currentQuestion.direction,
         phase,
         question_index: currentIndex + 1,
+        selected_answer: answer,
+        expected_answer: currentQuestion.correctAnswer,
       },
     });
 

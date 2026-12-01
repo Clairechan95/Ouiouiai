@@ -13,6 +13,7 @@ export type LearningEventType =
   | 'practice_submitted'
   | 'practice_completed'
   | 'lesson_started'
+  | 'step_entered'
   | 'lesson_completed'
   | 'answer_submitted'
   | 'media_replayed'

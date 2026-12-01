@@ -79,6 +79,8 @@ const ListeningReasonsView: React.FC = () => {
     courseId: 'pourquoi-francais',
     courseTitle: 'Pourquoi choisir le français ?',
     userId: user?.id,
+    step,
+    stepLabel: STEPS[step],
     completed: step === 5,
     initial: initial?.analytics,
   });
@@ -127,7 +129,7 @@ const ListeningReasonsView: React.FC = () => {
           '关键词听写',
           `${dictation.name}：${field.label}`,
           correct,
-          { section_id: dictationId, error_type: errorType },
+          { section_id: dictationId, entered_answer: value, expected_answer: field.answer, error_type: errorType },
         );
       });
       setReviewed((current) => new Set<ReasonSectionId>(current).add(dictationId));
@@ -176,6 +178,7 @@ const ListeningReasonsView: React.FC = () => {
   }), [completedTargets, comprehensionAnswers, comprehensionSubmitted, dictationId, gist, inputs, maxStep, personalExpression, predictions, processAnalytics.progress, reflection, reviewed, shownDictationTranslations, step, supportLevels, targetId, visibleQuestionHelp]);
 
   const learningArchive = useMemo(() => step !== 5 ? null : ({
+    attemptId: processAnalytics.progress.attemptId,
     courseTitle: 'Pourquoi choisir le français ?',
     completedAt: completedAt ?? new Date().toISOString(),
     scores: [
@@ -185,7 +188,7 @@ const ListeningReasonsView: React.FC = () => {
     errors: summary.errors,
     strategies: Array.from(reflection),
     personalExpression,
-  }), [completedAt, personalExpression, reflection, step, summary]);
+  }), [completedAt, personalExpression, processAnalytics.progress.attemptId, reflection, step, summary]);
 
   useListeningProgress<ReasonsProgress>({
     courseId: 'pourquoi-francais',
@@ -246,7 +249,7 @@ const ListeningReasonsView: React.FC = () => {
         <h2 className="mt-2 text-2xl font-black text-gray-800">先抓住大家在谈什么</h2>
         <div className="mt-5"><SegmentVideoPlayer src={REASONS_VIDEO} range={REASONS_FULL_RANGE} maskSubtitles onPlaybackError={trackVideoError} onReplay={() => processAnalytics.trackReplay('1:full', 'full', '完整视频', 1, STEPS[1])} /></div>
         <div className="mt-6 space-y-2">{REASONS_GIST_OPTIONS.map((option, index) => <button key={option} type="button" onClick={() => setGist(index)} className={`min-h-12 w-full rounded-lg border px-4 text-left text-sm font-bold ${gist === index ? 'border-primary bg-indigo-50 text-primary' : 'border-gray-200 bg-white text-gray-600'}`}>{option}</button>)}</div>
-        <button type="button" disabled={gist === null} onClick={() => { processAnalytics.trackAnswer('pourquoi-francais:gist', '初听理解', '受访者谈论的主题', gist === 0, { selected_answer: gist }); go(2); }} className="mt-6 min-h-12 w-full rounded-lg bg-primary font-black text-white disabled:bg-gray-200">提交并核验</button>
+        <button type="button" disabled={gist === null} onClick={() => { processAnalytics.trackAnswer('pourquoi-francais:gist', '初听理解', '受访者谈论的主题', gist === 0, { selected_answer: gist, expected_answer: 0 }); go(2); }} className="mt-6 min-h-12 w-full rounded-lg bg-primary font-black text-white disabled:bg-gray-200">提交并核验</button>
       </section>
     );
 
@@ -276,7 +279,7 @@ const ListeningReasonsView: React.FC = () => {
             {comprehensionSubmitted && <p className={`mt-3 text-xs font-bold ${selected === question.answer ? 'text-emerald-600' : 'text-gray-500'}`}>{selected === question.answer ? `正确 · ${question.focus}` : `再听提示 · ${question.focus}`}</p>}
           </section>;
         })}</div>
-        <button type="button" disabled={!comprehensionSubmitted && Object.keys(comprehensionAnswers).length < REASONS_COMPREHENSION_QUESTIONS.length} onClick={() => { if (comprehensionSubmitted) { go(3); return; } REASONS_COMPREHENSION_QUESTIONS.forEach((question) => processAnalytics.trackAnswer(`pourquoi-francais:verification:${question.id}`, '第一次核验', question.prompt, comprehensionAnswers[question.id] === question.answer)); setComprehensionSubmitted(true); }} className="mt-6 min-h-12 w-full rounded-lg bg-primary font-black text-white disabled:bg-gray-200">{comprehensionSubmitted ? '进入定向再听' : '提交并查看答案'}</button>
+        <button type="button" disabled={!comprehensionSubmitted && Object.keys(comprehensionAnswers).length < REASONS_COMPREHENSION_QUESTIONS.length} onClick={() => { if (comprehensionSubmitted) { go(3); return; } REASONS_COMPREHENSION_QUESTIONS.forEach((question) => processAnalytics.trackAnswer(`pourquoi-francais:verification:${question.id}`, '第一次核验', question.prompt, comprehensionAnswers[question.id] === question.answer, { selected_answer: comprehensionAnswers[question.id], expected_answer: question.answer })); setComprehensionSubmitted(true); }} className="mt-6 min-h-12 w-full rounded-lg bg-primary font-black text-white disabled:bg-gray-200">{comprehensionSubmitted ? '进入定向再听' : '提交并查看答案'}</button>
       </section>
     );
 

@@ -12,6 +12,8 @@ interface ListeningProcessOptions {
   courseId: string;
   courseTitle: string;
   userId?: string | null;
+  step: number;
+  stepLabel: string;
   completed: boolean;
   initial?: Partial<ListeningProcessProgress>;
   contentVersion?: number;
@@ -21,6 +23,8 @@ export const useListeningProcessAnalytics = ({
   courseId,
   courseTitle,
   userId,
+  step,
+  stepLabel,
   completed,
   initial,
   contentVersion = 1,
@@ -34,6 +38,7 @@ export const useListeningProcessAnalytics = ({
   const openedSupportsRef = useRef(openedSupports);
   const startedRef = useRef(false);
   const completedRef = useRef(false);
+  const enteredStepsRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     if (!userId || startedRef.current) return;
@@ -45,6 +50,25 @@ export const useListeningProcessAnalytics = ({
       properties: { content_version: contentVersion, course_title: courseTitle },
     });
   }, [attemptId, contentVersion, courseId, courseTitle, userId]);
+
+  useEffect(() => {
+    if (!userId) return;
+    const stepKey = `${attemptId}:${step}`;
+    if (enteredStepsRef.current.has(stepKey)) return;
+    enteredStepsRef.current.add(stepKey);
+    trackLearningEvent('step_entered', 'listening', {
+      ownerUserId: userId,
+      targetId: `${courseId}:step:${step}`,
+      attemptId,
+      properties: {
+        content_version: contentVersion,
+        course_id: courseId,
+        course_title: courseTitle,
+        step,
+        step_label: stepLabel,
+      },
+    });
+  }, [attemptId, contentVersion, courseId, courseTitle, step, stepLabel, userId]);
 
   useEffect(() => {
     if (!completed || !userId || completedRef.current) return;

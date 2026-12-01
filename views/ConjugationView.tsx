@@ -188,7 +188,14 @@ const ConjugationView: React.FC = () => {
       ownerUserId: user?.id,
       attemptId: attemptIdRef.current ?? undefined,
       targetId: 'conjugation-story',
-      properties: { total, correct: Math.max(0, total - wrongs.length), incorrect: wrongs.length },
+      properties: {
+        total,
+        correct: Math.max(0, total - wrongs.length),
+        incorrect: wrongs.length,
+        wrong_answers: wrongKeys.slice(0, 20).map(({ answer, userAnswer, infinitive, tense }) => ({
+          answer, user_answer: userAnswer, infinitive, tense,
+        })),
+      },
     });
     trackLearningEvent('practice_completed', 'conjugation', {
       ownerUserId: user?.id,
@@ -199,7 +206,7 @@ const ConjugationView: React.FC = () => {
     if (wrongs.length > 0) {
       addWrongAnswers(wrongs);
       logWrongAnswers(wrongs.map(w => ({
-        source_type: w.sourceType,
+        source_type: 'conjugation' as const,
         answer: w.answer,
         user_answer: w.userAnswer,
         infinitive: w.infinitive,
@@ -248,7 +255,13 @@ const ConjugationView: React.FC = () => {
       ownerUserId: user?.id,
       attemptId: attemptIdRef.current,
       targetId: 'conjugation-story',
-      properties: { verb_count: verbsToUse.length, tense_count: tensesToUse.length, level: currentLevel },
+      properties: {
+        verb_count: verbsToUse.length,
+        tense_count: tensesToUse.length,
+        verbs: verbsToUse,
+        tenses: tensesToUse,
+        level: currentLevel,
+      },
     });
     setActiveTab('create');
     stopGlobalSpeech();

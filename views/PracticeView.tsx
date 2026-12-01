@@ -482,7 +482,17 @@ const PracticeView: React.FC = () => {
       ownerUserId: user?.id,
       attemptId: attemptIdRef.current ?? undefined,
       targetId: selectedTheme || 'creative-dictation',
-      properties: { mode: 'paragraph', total: clozeData.segments.length, incorrect: wrongs.length },
+      properties: {
+        mode: 'paragraph',
+        total: clozeData.segments.length,
+        correct: Math.max(0, clozeData.segments.length - wrongs.length),
+        incorrect: wrongs.length,
+        wrong_answers: wrongs.slice(0, 20).map((item) => ({
+          answer: item.answer,
+          user_answer: item.userAnswer,
+          theme: item.theme,
+        })),
+      },
     });
     trackLearningEvent('practice_completed', 'dictation', {
       ownerUserId: user?.id,
@@ -512,7 +522,13 @@ const PracticeView: React.FC = () => {
       ownerUserId: user?.id,
       attemptId: attemptIdRef.current ?? undefined,
       targetId: selectedTheme || 'creative-dictation',
-      properties: { mode: 'sentence', question_index: sentIdx + 1, correct: allCorrect },
+      properties: {
+        mode: 'sentence',
+        question_index: sentIdx + 1,
+        correct: allCorrect,
+        selected_answer: sentInput.trim(),
+        expected_answer: answer,
+      },
     });
 
     if (!allCorrect) {
@@ -688,7 +704,15 @@ const PracticeView: React.FC = () => {
       ownerUserId: user?.id,
       attemptId: attemptIdRef.current ?? undefined,
       targetId: selectedTheme || 'creative-cloze',
-      properties: { mode: 'cloze', total, correct: Math.max(0, total - wrongs.length), incorrect: wrongs.length },
+      properties: {
+        mode: 'cloze',
+        total,
+        correct: Math.max(0, total - wrongs.length),
+        incorrect: wrongs.length,
+        wrong_answers: wrongKeys.slice(0, 20).map(({ answer, userAnswer }) => ({
+          answer, user_answer: userAnswer,
+        })),
+      },
     });
     trackLearningEvent('practice_completed', 'review', {
       ownerUserId: user?.id,
@@ -699,7 +723,7 @@ const PracticeView: React.FC = () => {
     if (wrongs.length > 0) {
       addWrongAnswers(wrongs);
       logWrongAnswers(wrongs.map(w => ({
-        source_type: w.sourceType,
+        source_type: 'cloze' as const,
         answer: w.answer,
         user_answer: w.userAnswer,
         theme: w.theme,

@@ -66,6 +66,7 @@ const ListeningLessonView: React.FC = () => {
   const playerRef = useRef<SegmentVideoPlayerHandle>(null);
   const analyticsStartedRef = useRef(false);
   const analyticsCompletedRef = useRef(false);
+  const enteredStepsRef = useRef<Set<string>>(new Set());
   const [initialRecord] = useState(() => loadLocalListeningRecord<SePresenterProgress>('se-presenter', user?.id));
   const initialProgress = initialRecord?.progressState;
   const [step, setStep] = useState(initialProgress?.step ?? 0);
@@ -101,6 +102,24 @@ const ListeningLessonView: React.FC = () => {
       properties: { content_version: 1, course_title: 'Se présenter en France' },
     });
   }, [analyticsAttemptId, user?.id]);
+
+  useEffect(() => {
+    const stepKey = `${analyticsAttemptId}:${step}`;
+    if (!user?.id || enteredStepsRef.current.has(stepKey)) return;
+    enteredStepsRef.current.add(stepKey);
+    trackLearningEvent('step_entered', 'listening', {
+      ownerUserId: user.id,
+      targetId: `se-presenter:step:${step}`,
+      attemptId: analyticsAttemptId,
+      properties: {
+        content_version: 1,
+        course_id: 'se-presenter',
+        course_title: 'Se présenter en France',
+        step,
+        step_label: STEP_LABELS[step],
+      },
+    });
+  }, [analyticsAttemptId, step, user?.id]);
 
   useEffect(() => {
     if (!completed || !user?.id || analyticsCompletedRef.current) return;
@@ -287,7 +306,7 @@ const ListeningLessonView: React.FC = () => {
           '关键词听写',
           `${dictationSpeaker.name}：${field.label}`,
           correct,
-          { speaker_id: dictationSpeaker.id, error_type: errorType },
+          { speaker_id: dictationSpeaker.id, entered_answer: value, expected_answer: field.answer, error_type: errorType },
         );
       });
       setReviewedDictations((current) => new Set(current).add(dictationSpeakerId));
@@ -368,6 +387,7 @@ const ListeningLessonView: React.FC = () => {
   }), [analyticsAttemptId, completed, completedTargets, dictationInputs, dictationSpeakerId, gistAnswer, matchSubmitted, matches, maxStep, openedVocabulary, predictions, reflectionChoices, replayCounts, responseCounts, reviewedDictations, step, supportLevels, targetSpeakerId, usedSupports]);
 
   const learningArchive = useMemo(() => !completed ? null : ({
+    attemptId: analyticsAttemptId,
     courseTitle: 'Se présenter en France',
     completedAt: completedAt ?? new Date().toISOString(),
     scores: [
@@ -378,7 +398,7 @@ const ListeningLessonView: React.FC = () => {
     strategies: Array.from(reflectionChoices),
     supports: Array.from(usedSupports),
     vocabularyHelp: Array.from(openedVocabulary.values() as Iterable<ListeningVocabulary>).map((entry) => entry.display),
-  }), [completed, completedAt, openedVocabulary, reflectionChoices, summary, usedSupports]);
+  }), [analyticsAttemptId, completed, completedAt, openedVocabulary, reflectionChoices, summary, usedSupports]);
 
   useListeningProgress<SePresenterProgress>({
     courseId: 'se-presenter',
@@ -522,7 +542,7 @@ const ListeningLessonView: React.FC = () => {
                 '初听理解',
                 '自我介绍的人数',
                 gistAnswer === 3,
-                { selected_answer: gistAnswer },
+                { selected_answer: gistAnswer, expected_answer: 3 },
               );
               goToStep(2);
             }}
@@ -583,7 +603,12 @@ const ListeningLessonView: React.FC = () => {
                     '第一次核验',
                     `${speaker.name}：${type === 'nationality' ? '国籍' : '关键信息'}`,
                     matches[key] === expectedMatch(speaker, type),
-                    { speaker_id: speaker.id, answer_status: matches[key] ? 'answered' : 'skipped' },
+                    {
+                      speaker_id: speaker.id,
+                      selected_answer: matches[key] ?? '',
+                      expected_answer: expectedMatch(speaker, type),
+                      answer_status: matches[key] ? 'answered' : 'skipped',
+                    },
                   );
                 });
               });

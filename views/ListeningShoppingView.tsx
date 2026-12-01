@@ -164,6 +164,8 @@ const ListeningShoppingView: React.FC = () => {
     courseId: 'faire-les-courses',
     courseTitle: 'Faire les courses au supermarché',
     userId: user?.id,
+    step,
+    stepLabel: STEPS[step],
     completed: step === 5,
     initial: initial?.analytics,
   });
@@ -329,6 +331,7 @@ const ListeningShoppingView: React.FC = () => {
   }), [checkedTargets, choiceAnswers, completedTargets, comprehensionAnswers, comprehensionSubmitted, dictationId, gist, inputs, maxStep, personalExpression, predictions, processAnalytics.progress, reflection, reviewed, sequenceSelections, shownTranslations, step, supportLevels, targetId, visibleQuestionHelp, visualHelpOpened]);
 
   const learningArchive = useMemo(() => step !== 5 ? null : ({
+    attemptId: processAnalytics.progress.attemptId,
     courseTitle: 'Faire les courses au supermarché',
     completedAt: completedAt ?? new Date().toISOString(),
     scores: [
@@ -343,7 +346,7 @@ const ListeningShoppingView: React.FC = () => {
       .filter((clip) => (supportLevels[clip.id] ?? 0) > 1)
       .map((clip) => `${clip.name}：使用到第 ${supportLevels[clip.id]} 级帮助`),
     vocabularyHelp: SHOPPING_CLIPS.filter((clip) => visualHelpOpened.has(clip.id)).map((clip) => clip.name),
-  }), [completedAt, personalExpression, reflection, step, summary, supportLevels, visualHelpOpened]);
+  }), [completedAt, personalExpression, processAnalytics.progress.attemptId, reflection, step, summary, supportLevels, visualHelpOpened]);
 
   useListeningProgress<ShoppingProgress>({
     courseId: 'faire-les-courses',

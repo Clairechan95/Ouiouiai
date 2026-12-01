@@ -94,6 +94,8 @@ const ListeningRestaurantView: React.FC = () => {
     courseId: 'reserver-une-table',
     courseTitle: 'Réserver une table au restaurant',
     userId: user?.id,
+    step,
+    stepLabel: STEPS[step],
     completed: step === 5,
     initial: initial?.analytics,
   });
@@ -224,6 +226,7 @@ const ListeningRestaurantView: React.FC = () => {
   }), [checkedTargets, completedTargets, comprehensionAnswers, comprehensionSubmitted, dictationId, gist, inputs, maxStep, personalExpression, predictions, processAnalytics.progress, reflection, reviewed, shownTranslations, step, supportLevels, targetAnswers, targetId, visibleQuestionHelp]);
 
   const learningArchive = useMemo(() => step !== 5 ? null : ({
+    attemptId: processAnalytics.progress.attemptId,
     courseTitle: 'Réserver une table au restaurant',
     completedAt: completedAt ?? new Date().toISOString(),
     scores: [
@@ -235,7 +238,7 @@ const ListeningRestaurantView: React.FC = () => {
     strategies: Array.from(reflection),
     personalExpression,
     supports: RESTAURANT_CLIPS.filter((clip) => (supportLevels[clip.id] ?? 0) > 1).map((clip) => `${clip.chineseName}：第 ${supportLevels[clip.id]} 级帮助`),
-  }), [completedAt, personalExpression, reflection, step, summary, supportLevels]);
+  }), [completedAt, personalExpression, processAnalytics.progress.attemptId, reflection, step, summary, supportLevels]);
 
   useListeningProgress<RestaurantProgress>({
     courseId: 'reserver-une-table',
